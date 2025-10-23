@@ -1,8 +1,5 @@
 # Debug Control
 
-[![Go Version](https://img.shields.io/badge/go-1.21-blue.svg)](https://golang.org)
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-
 Debug Control is a unified, secure control plane for diagnosing and troubleshooting production systems across diverse infrastructure—bare-metal servers, virtual machines, and Kubernetes clusters. It provides a consistent, permission-based interface to execute diagnostics and stream logs from any target, accelerating incident response and eliminating the need to switch between disparate tools.
 
 ## About The Project
@@ -61,7 +58,7 @@ For more details, see the complete [Technical Design](DESIGN.md) and [Requiremen
 
 ### Prerequisites
 
--   Go 1.21+
+-   Go 1.24.9
 -   `protoc` (Protocol Buffer compiler)
 -   A running Kubernetes cluster for the Control Plane
 -   A PostgreSQL database
