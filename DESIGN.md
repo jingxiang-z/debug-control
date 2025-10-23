@@ -110,7 +110,7 @@ This document describes the technical design for Debug Control v1. Debug Control
 syntax = "proto3";
 package debugcontrol.common.v1;
 
-option go_package = "github.com/yourorg/debug-control/pkg/proto/debugcontrol/common/v1;commonv1";
+option go_package = "github.com/jingxiang-z/debug-control/pkg/proto/debugcontrol/common/v1;commonv1";
 
 // ===== Shared data stream types =====
 
@@ -173,7 +173,7 @@ message LogTrailer {
 syntax = "proto3";
 package debugcontrol.common.v1;
 
-option go_package = "github.com/yourorg/debug-control/pkg/proto/debugcontrol/common/v1;commonv1";
+option go_package = "github.com/jingxiang-z/debug-control/pkg/proto/debugcontrol/common/v1;commonv1";
 
 // ===== Shared small control types =====
 
@@ -208,7 +208,7 @@ message Pong { string nonce = 1; }
 syntax = "proto3";
 package debugcontrol.agent.v1;
 
-option go_package = "github.com/yourorg/debug-control/pkg/proto/debugcontrol/agent/v1;agentv1";
+option go_package = "github.com/jingxiang-z/debug-control/pkg/proto/debugcontrol/agent/v1;agentv1";
 
 import "debugcontrol/common/v1/stream.proto";
 import "debugcontrol/common/v1/control.proto";
@@ -311,7 +311,7 @@ message PolicySnapshot {
 syntax = "proto3";
 package debugcontrol.api.v1;
 
-option go_package = "github.com/yourorg/debug-control/pkg/proto/debugcontrol/api/v1;apiv1";
+option go_package = "github.com/jingxiang-z/debug-control/pkg/proto/debugcontrol/api/v1;apiv1";
 
 import "google/protobuf/timestamp.proto";
 import "debugcontrol/common/v1/stream.proto";

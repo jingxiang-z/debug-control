@@ -1,0 +1,100 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: policies.debugcontrol.io
+spec:
+  group: debugcontrol.io
+  names:
+    kind: Policy
+    listKind: PolicyList
+    plural: policies
+    singular: policy
+    shortNames:
+      - pol
+  scope: Cluster
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required:
+                - revision
+              properties:
+                revision:
+                  type: string
+                  description: Semantic version or monotonic revision identifier
+                allowCommands:
+                  type: array
+                  items:
+                    type: string
+                  description: List of allowed command names (e.g., ps, dmesg, netstat)
+                allowLogPaths:
+                  type: array
+                  items:
+                    type: string
+                  description: Glob patterns for allowed log file paths
+                allowJournalUnits:
+                  type: array
+                  items:
+                    type: string
+                  description: List of allowed journald units
+                limits:
+                  type: object
+                  properties:
+                    maxExecSec:
+                      type: integer
+                      format: int32
+                      description: Maximum command execution time in seconds
+                    maxExecBytes:
+                      type: integer
+                      format: int64
+                      description: Maximum command output size in bytes
+                    maxLogBytes:
+                      type: integer
+                      format: int64
+                      description: Maximum log retrieval size in bytes
+                    maxLogRateBytesPerSec:
+                      type: integer
+                      format: int64
+                      description: Maximum log streaming rate in bytes per second
+                denyAll:
+                  type: boolean
+                  description: Emergency seal flag to immediately deny all operations
+                  default: false
+                machineSelector:
+                  type: object
+                  description: Label selector to scope policy to specific machines
+                  properties:
+                    matchLabels:
+                      type: object
+                      additionalProperties:
+                        type: string
+                    matchExpressions:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          key:
+                            type: string
+                          operator:
+                            type: string
+                          values:
+                            type: array
+                            items:
+                              type: string
+      additionalPrinterColumns:
+        - name: Revision
+          type: string
+          jsonPath: .spec.revision
+        - name: Deny All
+          type: boolean
+          jsonPath: .spec.denyAll
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+

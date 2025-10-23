@@ -1,0 +1,128 @@
+syntax = "proto3";
+package api.v1;
+
+option go_package = "github.com/yourorg/debug-control/pkg/proto/api/v1;apiv1";
+
+import "google/protobuf/timestamp.proto";
+import "common/v1/stream.proto";
+
+// ======================================
+// Public CLI-facing backend service
+// Consumed by `debugctl`. Server streaming for exec/logs.
+// ======================================
+service DebugAPIService {
+  // Inventory
+  rpc ListMachines(ListMachinesReq) returns (ListMachinesRes);
+  rpc GetMachine(GetMachineReq) returns (Machine);
+
+  // Exec: server-stream of chunks + final trailer
+  rpc Exec(ExecCommandReq) returns (stream ExecEvent);
+
+  // Logs: server-stream of chunks + final trailer
+  rpc Logs(LogsReq) returns (stream LogEvent);
+
+  // Cancel running request
+  rpc Cancel(CancelReq) returns (CancelRes);
+
+  // Query audit records
+  rpc ListAudits(ListAuditsReq) returns (ListAuditsRes);
+}
+
+// -------- Inventory --------
+message ListMachinesReq {
+  string q = 1;                 // free text
+  string label_selector = 2;    // "env=prod,region=us-west"
+  uint32 page_size = 3;
+  string page_token = 4;
+}
+message ListMachinesRes {
+  repeated Machine machines = 1;
+  string next_page_token = 2;
+}
+message GetMachineReq { string name = 1; }
+message Machine {
+  string name = 1;
+  map<string,string> labels = 2;
+  string status = 3;                 // "READY" | "DEGRADED" | "STALE" | "UNSEALED" | ...
+  string policy_rev = 4;
+  uint64 uptime_s = 5;
+  google.protobuf.Timestamp last_seen = 6;
+  string agent_version = 7;
+}
+
+// -------- Exec --------
+message ExecCommandReq {
+  string request_id = 1;             // optional: client-supplied request identifier
+  string machine    = 2;
+  string command    = 3;             // canonical name ("dmesg","ps")
+  repeated string args = 4;
+  uint32 timeout_sec = 5;
+  uint64 max_output_bytes = 6;
+}
+
+message ExecEvent {
+  oneof kind {
+    common.v1.ExecChunk   chunk   = 1;
+    common.v1.ExecTrailer trailer = 2; // terminal
+  }
+}
+
+// -------- Logs --------
+message LogsReq {
+  string request_id = 1;             // optional: client-supplied request identifier
+  string machine    = 2;
+  oneof source {
+    string file_path = 3;
+    string journal_unit = 4;
+  }
+  uint32 tail_lines = 5;
+  int64  since_unix_ms = 6;
+  bool   follow = 7;
+  uint32 max_duration_s = 8;
+  uint64 max_bytes = 9;
+}
+
+message LogEvent {
+  oneof kind {
+    common.v1.LogChunk   chunk   = 1;
+    common.v1.LogTrailer trailer = 2; // terminal
+  }
+}
+
+// -------- Cancel --------
+message CancelReq { string request_id = 1; }
+message CancelRes { bool accepted = 1; string message = 2; }
+
+// -------- Audits --------
+message ListAuditsReq {
+  uint32 page_size = 1;
+  string page_token = 2;
+  string actor = 3;
+  string machine = 4;
+  string action = 5;                 // "exec" | "logs"
+}
+message ListAuditsRes {
+  repeated AuditRecord audits = 1;
+  string next_page_token = 2;
+}
+message AuditRecord {
+  string id = 1;
+  string actor = 2;
+  string machine = 3;
+  string action = 4;                 // "exec" | "logs"
+  string command = 5;                // for exec
+  repeated string args = 6;          // for exec
+  string source = 7;                 // for logs: file_path | journal_unit
+  string policy_rev = 8;
+  string result = 9;                 // "ok","timeout","canceled","denied","cap_hit", ...
+  int32  exit_code = 10;             // exec only
+  uint64 bytes = 11;
+  google.protobuf.Timestamp start_ts = 12; // agent-side
+  google.protobuf.Timestamp end_ts   = 13; // agent-side
+  google.protobuf.Timestamp recorded_ts = 14; // backend time
+  string request_id = 15;
+  string cancellation_actor = 16;     // who issued cancel
+  string original_actor     = 17;     // who started the request
+  uint32 time_to_kill_ms    = 18;     // time from cancel to termination
+}
+

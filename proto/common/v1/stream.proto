@@ -1,0 +1,60 @@
+syntax = "proto3";
+package common.v1;
+
+option go_package = "github.com/yourorg/debug-control/pkg/proto/common/v1;commonv1";
+
+// ===== Shared data stream types =====
+
+enum ExecStream {
+  EXEC_STREAM_UNSPECIFIED = 0;
+  STDOUT = 1;
+  STDERR = 2;
+}
+
+message ExecChunk {
+  string request_id = 1;
+  ExecStream stream = 2;
+  bytes  data       = 3;
+  uint64 seq        = 4;   // per-(request_id,stream)
+}
+
+// Trailer is the terminal event for an exec request_id.
+message ExecTrailer {
+  string request_id        = 1;
+
+  // Result & provenance
+  int32  exit_code         = 2;
+  string note              = 3;   // "timeout","canceled","killed_by_cap", etc.
+  string policy_rev        = 4;   // enforced revision
+  string resolved_path     = 5;   // absolute binary executed
+
+  // Integrity & accounting (hex-encoded SHA-256)
+  uint64 bytes_stdout      = 6;
+  uint64 bytes_stderr      = 7;
+  string sha256_stdout_hex = 8;   // 64-char lowercase hex
+  string sha256_stderr_hex = 9;
+
+  bool   truncated_stdout  = 10;
+  bool   truncated_stderr  = 11;
+
+  int64  start_unix_ms     = 12;  // agent-side timing
+  int64  end_unix_ms       = 13;
+}
+
+message LogChunk {
+  string request_id = 1;
+  bytes  data       = 2;
+  uint64 seq        = 3;
+}
+
+// Terminal event for a log request_id.
+message LogTrailer {
+  string request_id   = 1;
+  string policy_rev   = 2;
+  uint64 bytes_sent   = 3;
+  bool   truncated    = 4;
+  string ended_reason = 5;   // "eof","canceled","timeout","cap_hit"
+  int64  start_unix_ms= 6;
+  int64  end_unix_ms  = 7;
+}
+

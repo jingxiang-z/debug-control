@@ -1,0 +1,29 @@
+apiVersion: debugcontrol.io/v1
+kind: Policy
+metadata:
+  name: default-policy
+spec:
+  revision: "v1"
+  allowCommands:
+    - ps
+    - dmesg
+    - netstat
+    - top
+    - iostat
+    - vmstat
+    - df
+    - uptime
+  allowLogPaths:
+    - /var/log/*.log
+    - /var/log/app/*.log
+  allowJournalUnits:
+    - nginx.service
+    - kubelet.service
+    - docker.service
+  limits:
+    maxExecSec: 30
+    maxExecBytes: 10485760  # 10 MiB
+    maxLogBytes: 104857600  # 100 MiB
+    maxLogRateBytesPerSec: 1048576  # 1 MiB/s
+  denyAll: false
+

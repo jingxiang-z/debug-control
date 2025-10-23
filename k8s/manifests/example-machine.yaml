@@ -1,0 +1,24 @@
+apiVersion: debugcontrol.io/v1
+kind: Machine
+metadata:
+  name: web-server-01
+  labels:
+    env: production
+    region: us-west
+    role: webserver
+spec:
+  bootstrapTokenRef: "bootstrap-token-xyz"
+status:
+  phase: Ready
+  policyRevision: "v1"
+  agentVersion: "0.1.0"
+  uptime: 86400
+  auditQueueDepth: 0
+  lastHeartbeat: "2025-10-23T10:00:00Z"
+  conditions:
+    - type: Ready
+      status: "True"
+      lastTransitionTime: "2025-10-23T09:00:00Z"
+      reason: AgentHealthy
+      message: "Agent is healthy and responding to heartbeats"
+

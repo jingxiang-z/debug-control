@@ -1,0 +1,30 @@
+syntax = "proto3";
+package common.v1;
+
+option go_package = "github.com/yourorg/debug-control/pkg/proto/common/v1;commonv1";
+
+// ===== Shared small control types =====
+
+enum CtrlErrorCode {
+  CTRL_ERROR_CODE_UNSPECIFIED = 0;
+  BAD_REQUEST   = 1;
+  UNAUTHORIZED  = 2;
+  TRANSIENT     = 3;
+  INTERNAL      = 4;
+}
+
+message Ack {
+  string request_id = 1; // echoes Exec/Log/Cancel request_id
+  bool   ok         = 2; // false = NACK
+  string reason     = 3; // "POLICY_DENIED" | "STALE_POLICY" | "NOT_FOUND" | ...
+}
+
+message CtrlError {
+  string request_id = 1; // empty for link-level errors
+  CtrlErrorCode code = 2;
+  string message    = 3; // human-readable
+}
+
+message Ping { string nonce = 1; }
+message Pong { string nonce = 1; }
+
