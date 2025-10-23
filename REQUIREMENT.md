@@ -4,40 +4,40 @@
 
 ### Overview
 
-Debug Control provides a single, secure control plane for diagnosing and troubleshooting distributed production systems across heterogeneous environments (bare‑metal, VMs, and Kubernetes clusters). It streamlines incident response by giving Site Reliability Engineers (SREs) a consistent, permissioned interface to run diagnostics and stream real‑time logs from any target without context‑switching.
+Debug Control is a unified, secure control plane for diagnosing and troubleshooting production systems across diverse infrastructure—bare-metal servers, virtual machines, and Kubernetes clusters. It accelerates incident response by providing Site Reliability Engineers (SREs) with a consistent, permission-based interface to execute diagnostics and stream logs from any target, eliminating the need to switch between tools or access methods.
 
-Modern production estates span multiple clusters, regions, and infrastructure types. During incidents, SREs lose time pivoting between jump boxes, kubeconfigs, and host‑level access patterns, each with its own auth, tooling, and audit model. This fragmentation slows MTTR, increases operational risk, and complicates compliance. Debug Control removes these barriers by centralizing access, execution, and observability primitives behind a uniform workflow and policy layer.
+Modern production environments span multiple clusters, regions, and infrastructure types. During incidents, SREs waste critical time switching between jump hosts, kubeconfig contexts, and different host-level access mechanisms—each with its own authentication model, tooling, and audit trail. This fragmentation lengthens mean time to resolution (MTTR), introduces operational risk, and creates compliance gaps. Debug Control eliminates these friction points by unifying access control, command execution, and observability behind a single workflow powered by consistent policy enforcement.
 
 ### Goals & Non-Goals
 
 #### Goals
 
-- Provide a centralized, role‑aware interface to discover, select, and debug targets (machines, and the workloads on them like pods/containers).
-- Support secure remote execution of common Linux diagnostic commands.
-- Offer low‑latency, real‑time log streaming and on‑demand log retrieval from targets.
-- Unify authentication, authorization (RBAC), audit logging.
-- Integrate cleanly with Kubernetes (multi‑cluster), common VM/cloud providers, and on‑prem bare‑metal estates.
+- Provide a centralized, role-aware interface to discover, select, and debug target machines.
+- Enable secure remote execution of common Linux diagnostic commands.
+- Deliver low-latency, real-time log streaming and on-demand log retrieval.
+- Unify authentication, authorization (RBAC), and audit logging across all targets.
+- Integrate seamlessly with multi-cluster Kubernetes, VM/cloud providers, and on-premises bare-metal infrastructure.
 
 #### Non-Goals
 
-- Full configuration management or orchestration (e.g., replacing Ansible/Terraform/Argo).
-- Telemetry collection (e.g., replacing Prometheus/Grafana).
-- Advanced, resource-intensive log analysis (e.g., replacing Splunk/Elasticsearch).
+- Configuration management or orchestration platforms (not a replacement for Ansible, Terraform, or Argo).
+- Metrics and telemetry collection systems (not a replacement for Prometheus or Grafana).
+- Heavy-duty log aggregation and analysis platforms (not a replacement for Splunk or Elasticsearch).
 
 ### Target Users
 
-- **On‑call SREs / Incident Responders:** Need fast, reliable access to affected resources and signals during outages.
-- **Platform Engineers:** Provide paved‑road integrations, access policies, and audit guarantees.
-- **Security/Compliance:** Require centralized auditing, and policy enforcement.
+- **On-call SREs and Incident Responders:** Require fast, reliable access to production systems during outages to gather diagnostic signals and resolve issues quickly.
+- **Platform Engineers:** Build and maintain paved-road integrations, define access policies, and ensure audit compliance across the infrastructure.
+- **Security and Compliance Teams:** Need centralized audit trails and policy enforcement to meet regulatory requirements and maintain security posture.
 
-## Assumption
+## Assumptions
 
-- **Privileges:** Agents can run with sufficient privileges on target machines (root/system-level) to execute diagnostic commands and access logs.
-- **Network Connectivity:** All targets (bare-metal, VMs, Kubernetes nodes) have outbound network access to the management cluster’s control plane. No inbound connectivity is required.
-- **Authentication & Identity:** The management cluster is already integrated with an enterprise IdP (OIDC/SAML), so RBAC can leverage Kubernetes’ built-in authentication model.
-- **Agent Deployment:** Organizations can deploy agents on VMs and bare-metal nodes (via systemd) and on Kubernetes clusters (via DaemonSet).
-- **Data Retention:** Audit logs and session records will be retained in-cluster for a minimum period (e.g., 30 days) unless explicitly configured otherwise.
-- **Failure Modes:** If the backend is unavailable, agents will deny new requests but continue to record and queue audit logs locally until connectivity is restored.
+- **Privileges:** The agent runs as a dedicated, non-privileged user (e.g., `debugd`). Access to specific diagnostic commands and log files is granted via `sudoers` configuration, allowing administrators to enforce least privilege. For example, the `debugd` user might be granted passwordless `sudo` access to run `/bin/ps` but not `/bin/rm`.
+- **Network Connectivity:** All targets (bare-metal servers, VMs, Kubernetes nodes) have outbound network access to the management cluster control plane. No inbound connectivity is required.
+- **Authentication & Identity:** The management cluster is integrated with an enterprise identity provider (OIDC/SAML), enabling RBAC to leverage Kubernetes' native authentication model.
+- **Agent Deployment:** Organizations deploy agents on VMs and bare-metal nodes via systemd, and on Kubernetes clusters via DaemonSet.
+- **Data Retention:** Audit logs and session records are retained in-cluster for a minimum period (e.g., 30 days) unless explicitly configured otherwise.
+- **Failure Modes:** When the control plane is unavailable, agents deny new requests but continue to record and queue audit logs locally until connectivity is restored.
 
 ## Functional Requirements
 
@@ -48,11 +48,10 @@ The agent is a lightweight daemon deployed on each target machine (bare-metal, V
 #### 1. Command Execution
 
 - **Allow-List Enforcement**: Execute only commands from a curated allow-list (e.g., `ps`, `netstat`, `dmesg`, `top`, `iostat`).
-- **Non-Interactive Mode**: Execute commands without allocating a pseudo-terminal (PTY); no shell interpretation.
+- **Argument Separation**: The command and its arguments MUST be received and executed as a list of strings (e.g., `["ps", "aux"]`) to prevent shell injection vulnerabilities.
+- **Non-Interactive Mode**: Execute commands without allocating a pseudo-terminal (PTY) and without shell interpretation.
 - **Resource Limits**: Enforce configurable limits on:
   - Execution time (timeout)
-  - CPU usage
-  - Memory consumption
   - Output size (stdout/stderr)
 - **Streaming Output**: Stream command results (stdout/stderr) back to the control plane in real-time with line buffering.
 - **Exit Status**: Capture and report command exit codes and execution metadata.
@@ -75,7 +74,7 @@ The agent is a lightweight daemon deployed on each target machine (bare-metal, V
 
 - **Local Cache**: Maintain a local cache of the current policy revision.
 - **Policy Validation**: Validate every incoming request against the cached policy before execution.
-- **Policy Synchronization**: Periodically fetch policy updates from the control plane.
+- **Policy Synchronization**: Agents poll for policy updates every 60 seconds and deny all requests if policy is >5 minutes old.
 - **Fail-Secure**: If policy is unavailable or stale, deny requests and log the denial.
 
 #### 4. Audit Logging
@@ -93,12 +92,11 @@ The agent is a lightweight daemon deployed on each target machine (bare-metal, V
 
 #### 5. Security & Registration
 
-- **Bootstrap Token**: Use a one-time bootstrap token for secure initial registration with the control plane.
+- **Bootstrap Token**: Use a bootstrap token for secure initial registration with the control plane.
 - **mTLS Communication**: All communication with the control plane uses mutual TLS:
   - Agent authenticates the control plane via root CA
   - Control plane authenticates the agent via client certificate
   - Outbound-only connection initiated by the agent
-- **Certificate Management**: Support certificate rotation without service interruption.
 
 #### 6. Health & Heartbeat
 
@@ -108,6 +106,12 @@ The agent is a lightweight daemon deployed on each target machine (bare-metal, V
   - Health status (ready/degraded)
   - Local audit queue depth
 - **Self-Monitoring**: Report degraded status if local resources are constrained.
+
+#### 7. Failure Handling
+
+- **Control Plane Unreachable**: Deny new requests if backend is unavailable or policy is stale (>5 minutes). Queue audit records locally for later delivery.
+- **Stale Policy**: Deny all new requests if policy age exceeds 5 minutes.
+- **Degraded Status**: Report DEGRADED status after 3 failed heartbeat attempts.
 
 ### Backend Requirements
 
@@ -138,24 +142,6 @@ The backend is a Kubernetes-native control plane that provides the API, dispatch
   - `spec.denyAll`: Emergency flag to seal all operations
 - **Scope**: Can be global or scoped to machines matching a label selector.
 
-##### AuditRecord CRD
-- **Purpose**: Immutable record of every operation performed through the system.
-- **Key Fields**:
-  - `metadata.name`: Unique audit record ID
-  - `spec.requestId`: Unique request identifier for correlation
-  - `spec.actor`: User or service account identity
-  - `spec.machine`: Target machine name
-  - `spec.action`: Operation type (exec/logs)
-  - `spec.command`: Command and arguments (for exec)
-  - `spec.logSource`: Log file or journald unit (for logs)
-  - `spec.policyRevision`: Policy revision enforced
-  - `spec.result`: Outcome (ok/denied/timeout/error)
-  - `spec.exitCode`: Command exit code (for exec)
-  - `spec.bytesTransferred`: Total bytes transferred
-  - `spec.startTime`: Operation start timestamp
-  - `spec.endTime`: Operation end timestamp
-- **Immutability**: Enforced via admission webhook; updates are rejected.
-
 #### 2. API Service
 
 - **Authentication**: Integrate with Kubernetes RBAC; users authenticate via kubeconfig.
@@ -168,7 +154,12 @@ The backend is a Kubernetes-native control plane that provides the API, dispatch
   - `GetMachine`: Get details of a specific machine
   - `Exec`: Execute a command on a target machine (streaming response)
   - `Logs`: Retrieve logs from a target machine (streaming response)
-  - `Cancel`: Best-effort cancellation of an in-flight request
+  - `Cancel`: Terminate a running request using graceful escalation:
+    1. Send SIGTERM to process group
+    2. Wait 5 seconds for graceful shutdown
+    3. Send SIGKILL if process still exists
+    4. Report cancellation status: "canceled_graceful" or "canceled_forced"
+    5. Audit record includes: cancellation_actor, original_actor, time_to_kill
   - `ListAudits`: Query audit records with filtering
 
 #### 3. Request Dispatcher
@@ -176,7 +167,6 @@ The backend is a Kubernetes-native control plane that provides the API, dispatch
 - **Connection Management**: Maintain a registry of active agent connections.
 - **Request Routing**: Route incoming user requests to the appropriate agent based on machine name.
 - **Stream Multiplexing**: Multiplex multiple concurrent requests over agent connections.
-- **Backpressure Handling**: Apply flow control when agents or clients are slow to consume data.
 - **Timeout Management**: Enforce request timeouts and clean up resources.
 
 #### 4. Agent Lifecycle Management
@@ -191,20 +181,21 @@ The backend is a Kubernetes-native control plane that provides the API, dispatch
 
 #### 5. Policy Management
 
-- **Policy Distribution**: Push policy updates to connected agents.
-- **Policy Invalidation**: Notify agents when their cached policy is stale.
+- **Policy Distribution**: Serve policy to agents via pull mechanism (agents poll periodically).
 - **Versioning**: Maintain policy revision history for audit correlation.
 
 #### 6. Audit Collection & Storage
 
-- **Ingestion**: Receive audit records from agents.
-- **Persistence**: Store audit records as immutable CRDs.
-- **Retention**: Support configurable retention policies (default: 30 days minimum).
-- **Query Interface**: Provide API for querying and filtering audit records.
+- **Ingestion**: Expose a secure endpoint to receive audit records from agents.
+- **Persistence**: Store audit records in PostgreSQL with integrity guarantees:
+  - Database-level constraints preventing UPDATE/DELETE operations on audit tables
+  - Application-layer restrictions: only INSERT and SELECT operations permitted
+- **Retention**: Retain audit records for a minimum of 30 days with configurable retention period.
+- **Query Interface**: Provide an API for querying and filtering audit records with pagination support.
 
 ### CLI Requirements
 
-The `debugctl` CLI is the primary user interface for SREs to interact with the system.
+The `debugctl` command-line interface is the primary tool for SREs to interact with Debug Control.
 
 #### 1. Machine Operations
 
@@ -223,13 +214,13 @@ debugctl get machine db-host-01
 
 ```bash
 # Run a command on a specific machine
-debugctl run 'dmesg' --machine=db-host-01
+debugctl run --machine=db-host-01 -- dmesg
 
-# Run with arguments
-debugctl run 'ps aux' --machine=web-server-03
+# Run with arguments (note the '--' separator)
+debugctl run --machine=web-server-03 -- ps aux
 
 # Run with timeout
-debugctl run 'netstat -tulpn' --machine=app-vm-02 --timeout=30s
+debugctl run --machine=app-vm-02 --timeout=30s -- netstat -tulpn
 ```
 
 #### 3. Log Retrieval
@@ -269,32 +260,31 @@ debugctl cancel <request-id>
 
 ### Security
 
-- **Zero Trust Model**: No implicit trust between components; all communication is authenticated and encrypted.
-- **Least Privilege**: Agents and users operate with minimum required permissions.
-- **Audit Trail**: Complete, tamper-evident audit log of all operations.
-- **Policy as Code**: All access policies are declarative and version-controlled.
+- **Zero Trust Model**: No implicit trust exists between components; all communication is authenticated and encrypted.
+- **Least Privilege**: Agents and users operate with the minimum permissions required for their tasks.
+- **Audit Trail**: All operations are recorded in a central audit database with application-level controls that prevent modification or deletion.
+- **Policy as Code**: All access policies are declarative and version-controlled for transparency and reproducibility.
 
 ### Reliability
 
-- **Agent Resilience**: Agents continue operating if the control plane is temporarily unavailable (using cached policy and local audit queuing).
-- **Request Idempotency**: Duplicate requests with the same request ID are safely deduplicated.
-- **Graceful Degradation**: System continues functioning with reduced capabilities during partial failures.
+- **Agent Resilience**: Agents continue operating when the control plane is temporarily unavailable by using cached policies and queuing audit logs locally.
+- **Graceful Degradation**: The system continues to function with reduced capabilities during partial failures rather than failing completely.
 
 ### Performance
 
-- **Low Latency**: Command execution and log streaming start within 1 second under normal conditions.
-- **Streaming Efficiency**: Large outputs are streamed incrementally without buffering entire results in memory.
-- **Scalability**: Support for:
+- **Low Latency**: Command execution and log streaming begin within 1 second under normal operating conditions.
+- **Streaming Efficiency**: Large outputs are streamed incrementally to avoid buffering entire results in memory.
+- **Scalability**: The system supports:
   - Thousands of registered machines
   - Hundreds of concurrent command executions
   - Millions of audit records
 
 ### Observability
 
-- **Structured Logging**: All components emit structured logs for troubleshooting.
-- **Metrics**: Expose Prometheus-compatible metrics:
+- **Structured Logging**: All components emit structured logs to facilitate troubleshooting and analysis.
+- **Metrics**: Prometheus-compatible metrics are exposed for monitoring:
   - Active agent connections
   - Request rate and latency
   - Policy denial rate
   - Audit record volume
-- **Health Checks**: All components expose liveness and readiness probes.
+- **Health Checks**: All components expose liveness and readiness probes for monitoring and orchestration.
