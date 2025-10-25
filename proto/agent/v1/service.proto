@@ -1,7 +1,7 @@
 syntax = "proto3";
 package agent.v1;
 
-option go_package = "github.com/yourorg/debug-control/pkg/proto/agent/v1;agentv1";
+option go_package = "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1;agentv1";
 
 import "common/v1/stream.proto";
 import "common/v1/control.proto";
@@ -96,4 +96,3 @@ message PolicySnapshot {
   bool   deny_all       = 8;  // emergency re-seal
   uint64 max_log_rate_bytes_per_sec = 9; // rate limiting for logs
 }
-

@@ -16,9 +16,6 @@ dist/
 # Go workspace file
 go.work
 
-# Generated protobuf files
-/pkg/proto/
-
 # IDE
 .vscode/
 .idea/

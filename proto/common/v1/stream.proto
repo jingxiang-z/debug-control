@@ -1,7 +1,7 @@
 syntax = "proto3";
 package common.v1;
 
-option go_package = "github.com/yourorg/debug-control/pkg/proto/common/v1;commonv1";
+option go_package = "github.com/jingxiang-z/debug-control/pkg/proto/common/v1;commonv1";
 
 // ===== Shared data stream types =====
 
@@ -57,4 +57,3 @@ message LogTrailer {
   int64  start_unix_ms= 6;
   int64  end_unix_ms  = 7;
 }
-

@@ -1,7 +1,7 @@
 syntax = "proto3";
 package api.v1;
 
-option go_package = "github.com/yourorg/debug-control/pkg/proto/api/v1;apiv1";
+option go_package = "github.com/jingxiang-z/debug-control/pkg/proto/api/v1;apiv1";
 
 import "google/protobuf/timestamp.proto";
 import "common/v1/stream.proto";
@@ -125,4 +125,3 @@ message AuditRecord {
   string original_actor     = 17;     // who started the request
   uint32 time_to_kill_ms    = 18;     // time from cancel to termination
 }
-
