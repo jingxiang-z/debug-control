@@ -53,7 +53,7 @@ message Machine {
 // -------- Exec --------
 message ExecCommandReq {
   string request_id = 1;             // optional: client-supplied request identifier
-  string machine    = 2;
+  string machine_id = 2;
   string command    = 3;             // canonical name ("dmesg","ps")
   repeated string args = 4;
   uint32 timeout_sec = 5;
@@ -70,7 +70,7 @@ message ExecEvent {
 // -------- Logs --------
 message LogsReq {
   string request_id = 1;             // optional: client-supplied request identifier
-  string machine    = 2;
+  string machine_id = 2;
   oneof source {
     string file_path = 3;
     string journal_unit = 4;
@@ -98,7 +98,7 @@ message ListAuditsReq {
   uint32 page_size = 1;
   string page_token = 2;
   string actor = 3;
-  string machine = 4;
+  string machine_id = 4;
   string action = 5;                 // "exec" | "logs"
 }
 message ListAuditsRes {
@@ -108,7 +108,7 @@ message ListAuditsRes {
 message AuditRecord {
   string id = 1;
   string actor = 2;
-  string machine = 3;
+  string machine_id = 3;
   string action = 4;                 // "exec" | "logs"
   string command = 5;                // for exec
   repeated string args = 6;          // for exec

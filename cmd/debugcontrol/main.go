@@ -26,11 +26,11 @@ func main() {
 	logger.Info("starting debug-control backend", "listen_addr", *listenAddr)
 
 	grpcServer := grpc.NewServer()
-	controlServer := agentserver.New(agentserver.Config{
+	agentServer := agentserver.New(agentserver.Config{
 		Logger: logger,
 	})
 
-	agentv1.RegisterDebugControlServiceServer(grpcServer, controlServer)
+	agentv1.RegisterDebugControlServiceServer(grpcServer, agentServer)
 
 	listener, err := net.Listen("tcp", *listenAddr)
 	if err != nil {

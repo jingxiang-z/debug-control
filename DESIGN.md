@@ -197,9 +197,6 @@ message CtrlError {
   string message    = 3; // human-readable
 }
 
-message Ping { string nonce = 1; }
-message Pong { string nonce = 1; }
-
 ```
 
 #### Debug Control Service
@@ -223,21 +220,19 @@ service DebugControlService {
 
 // Unified envelope for control + data on one stream.
 // Direction by convention:
-//   Backend -> Agent: exec_req, log_req, cancel_req, ping
-//   Agent   -> Backend: ack, status, error, pong, exec_chunk, exec_trailer, log_chunk, log_trailer
+//   Backend -> Agent: exec_req, log_req, cancel_req
+//   Agent   -> Backend: ack, status, error, exec_chunk, exec_trailer, log_chunk, log_trailer
 message LinkMsg {
   oneof kind {
     // ---- Backend -> Agent (control) ----
     ExecReq           exec_req        = 1;
     LogReq            log_req         = 2;
     CancelRequest     cancel_req      = 3;
-    debugcontrol.common.v1.Ping ping  = 5;
 
     // ---- Agent -> Backend (control) ----
     debugcontrol.common.v1.Ack       ack     = 10;
     Status                            status  = 11;
     debugcontrol.common.v1.CtrlError error   = 12;
-    debugcontrol.common.v1.Pong      pong    = 13;
 
     // ---- Agent -> Backend (data) ----
     debugcontrol.common.v1.ExecChunk   exec_chunk   = 20; // many per exec
@@ -250,7 +245,7 @@ message LinkMsg {
 // -------- Control request messages (backend -> agent) --------
 message ExecReq {
   string request_id       = 1;
-  string machine          = 2;
+  string machine_id       = 2;
   string command          = 3;          // canonical name ("dmesg","ps")
   repeated string args    = 4;          // argv (no shell)
   uint32 timeout_sec      = 5;          // agent may clamp tighter by policy
@@ -259,7 +254,7 @@ message ExecReq {
 
 message LogReq {
   string request_id       = 1;
-  string machine          = 2;
+  string machine_id       = 2;
   oneof source {
     string file_path      = 3;          // absolute path
     string journal_unit   = 4;          // journald unit
@@ -276,7 +271,7 @@ message CancelRequest { string request_id = 1; }
 
 // -------- Status (agent -> backend) --------
 message Status {
-  string machine      = 1; // Machine CRD name
+  string machine_id   = 1; // systemd machine-id (32 hex chars)
   string policy_rev   = 2; // "v0" if sealed
   string policy_state = 3; // "SEALED" | "SYNCING" | "UNSEALED" | "ERROR"
   string health       = 4; // "READY" | "DEGRADED" | "STALE"
@@ -363,7 +358,7 @@ message Machine {
 // -------- Exec --------
 message ExecCommandReq {
   string request_id = 1;             // optional: client-supplied request identifier
-  string machine    = 2;
+  string machine_id = 2;
   string command    = 3;             // canonical name ("dmesg","ps")
   repeated string args = 4;
   uint32 timeout_sec = 5;
@@ -380,7 +375,7 @@ message ExecEvent {
 // -------- Logs --------
 message LogsReq {
   string request_id = 1;             // optional: client-supplied request identifier
-  string machine    = 2;
+  string machine_id = 2;
   oneof source {
     string file_path = 3;
     string journal_unit = 4;
@@ -408,7 +403,7 @@ message ListAuditsReq {
   uint32 page_size = 1;
   string page_token = 2;
   string actor = 3;
-  string machine = 4;
+  string machine_id = 4;
   string action = 5;                 // "exec" | "logs"
 }
 message ListAuditsRes {
@@ -418,7 +413,7 @@ message ListAuditsRes {
 message AuditRecord {
   string id = 1;
   string actor = 2;
-  string machine = 3;
+  string machine_id = 3;
   string action = 4;                 // "exec" | "logs"
   string command = 5;                // for exec
   repeated string args = 6;          // for exec

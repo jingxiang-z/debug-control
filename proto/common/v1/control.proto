@@ -24,6 +24,3 @@ message CtrlError {
   CtrlErrorCode code = 2;
   string message    = 3; // human-readable
 }
-
-message Ping { string nonce = 1; }
-message Pong { string nonce = 1; }

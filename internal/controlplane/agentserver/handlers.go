@@ -1,0 +1,128 @@
+package agentserver
+
+import (
+	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
+	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+)
+
+// handleIncomingMessage processes a single message received from an agent.
+// The machineID is already known from gRPC metadata, so we use it for all message handling.
+func (s *Server) handleIncomingMessage(msg *agentv1.LinkMsg, machineID string, peerAddr string, sendCh chan *agentv1.LinkMsg) error {
+	switch {
+	case msg.GetStatus() != nil:
+		return s.handleStatus(msg.GetStatus(), machineID, peerAddr)
+	case msg.GetAck() != nil:
+		return s.handleAck(msg.GetAck(), machineID)
+	case msg.GetError() != nil:
+		return s.handleCtrlError(msg.GetError(), machineID)
+	case msg.GetExecChunk() != nil:
+		return s.handleExecChunk(msg.GetExecChunk(), machineID)
+	case msg.GetExecTrailer() != nil:
+		return s.handleExecTrailer(msg.GetExecTrailer(), machineID)
+	case msg.GetLogChunk() != nil:
+		return s.handleLogChunk(msg.GetLogChunk(), machineID)
+	case msg.GetLogTrailer() != nil:
+		return s.handleLogTrailer(msg.GetLogTrailer(), machineID)
+	default:
+		s.logger.Warn("unhandled link message", "machine", machineID)
+		return nil
+	}
+}
+
+// handleStatus processes agent status/heartbeat messages.
+func (s *Server) handleStatus(statusMsg *agentv1.Status, machineID string, peerAddr string) error {
+	// Validate that the machine ID in the Status message matches the metadata
+	if statusMsg.GetMachineId() != "" && statusMsg.GetMachineId() != machineID {
+		s.logger.Warn("status machine ID mismatch",
+			"machine", machineID,
+			"status_machine", statusMsg.GetMachineId(),
+			"peer", peerAddr,
+		)
+		// Still process it but log the discrepancy
+	}
+
+	s.logger.Info("status received",
+		"machine", machineID,
+		"health", statusMsg.GetHealth(),
+		"policy_rev", statusMsg.GetPolicyRev(),
+		"policy_state", statusMsg.GetPolicyState(),
+		"uptime_s", statusMsg.GetUptimeS(),
+		"audit_q", statusMsg.GetAuditQ(),
+	)
+
+	// Update connection with heartbeat information
+	s.updateConnectionStatus(machineID, cloneStatus(statusMsg))
+	return nil
+}
+
+// handleAck processes acknowledgment messages from agents.
+func (s *Server) handleAck(ack *commonv1.Ack, machineID string) error {
+	s.logger.Debug("ack received",
+		"machine", machineID,
+		"request_id", ack.GetRequestId(),
+		"ok", ack.GetOk(),
+		"reason", ack.GetReason(),
+	)
+	// TODO: Route ack to waiting dispatcher
+	return nil
+}
+
+// handleCtrlError processes error messages from agents.
+func (s *Server) handleCtrlError(ctrlErr *commonv1.CtrlError, machineID string) error {
+	s.logger.Warn("agent reported error",
+		"machine", machineID,
+		"code", ctrlErr.GetCode().String(),
+		"message", ctrlErr.GetMessage(),
+	)
+	// TODO: Route error to waiting dispatcher
+	return nil
+}
+
+// handleExecChunk processes command execution output chunks.
+func (s *Server) handleExecChunk(chunk *commonv1.ExecChunk, machineID string) error {
+	s.logger.Debug("exec chunk",
+		"machine", machineID,
+		"request_id", chunk.GetRequestId(),
+		"stream", chunk.GetStream().String(),
+		"seq", chunk.GetSeq(),
+		"bytes", len(chunk.GetData()),
+	)
+	// TODO: Route chunk to waiting dispatcher
+	return nil
+}
+
+// handleExecTrailer processes command execution completion trailers.
+func (s *Server) handleExecTrailer(trailer *commonv1.ExecTrailer, machineID string) error {
+	s.logger.Info("exec trailer",
+		"machine", machineID,
+		"request_id", trailer.GetRequestId(),
+		"exit_code", trailer.GetExitCode(),
+		"note", trailer.GetNote(),
+	)
+	// TODO: Route trailer to waiting dispatcher
+	return nil
+}
+
+// handleLogChunk processes log streaming chunks.
+func (s *Server) handleLogChunk(chunk *commonv1.LogChunk, machineID string) error {
+	s.logger.Debug("log chunk",
+		"machine", machineID,
+		"request_id", chunk.GetRequestId(),
+		"seq", chunk.GetSeq(),
+		"bytes", len(chunk.GetData()),
+	)
+	// TODO: Route chunk to waiting dispatcher
+	return nil
+}
+
+// handleLogTrailer processes log streaming completion trailers.
+func (s *Server) handleLogTrailer(trailer *commonv1.LogTrailer, machineID string) error {
+	s.logger.Info("log trailer",
+		"machine", machineID,
+		"request_id", trailer.GetRequestId(),
+		"bytes_sent", trailer.GetBytesSent(),
+		"reason", trailer.GetEndedReason(),
+	)
+	// TODO: Route trailer to waiting dispatcher
+	return nil
+}
