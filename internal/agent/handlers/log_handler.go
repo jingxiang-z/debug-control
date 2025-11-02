@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 
@@ -53,8 +54,18 @@ func (h *LogHandler) HandleLogReq(ctx context.Context, req *agentv1.LogReq) erro
 
 // CancelLog cancels a running log stream.
 func (h *LogHandler) CancelLog(requestID string) error {
-	// TODO: Lookup in activeLogs
-	// TODO: Cancel context
+	h.mu.Lock()
+	logCtx, exists := h.activeLogs[requestID]
+	if !exists {
+		h.mu.Unlock()
+		return fmt.Errorf("request_id %q not found in active log streams", requestID)
+	}
+	h.mu.Unlock()
+
+	// Cancel the context
+	logCtx.cancel()
+
+	h.logger.Info("cancelled log stream", "request_id", requestID)
 	return nil
 }
 
