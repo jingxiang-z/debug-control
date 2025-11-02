@@ -11,19 +11,19 @@ import "common/v1/control.proto";
 // ======================================
 service DebugControlService {
   rpc Stream(stream LinkMsg) returns (stream LinkMsg);
-  rpc GetPolicy(PolicyGetReq) returns (PolicySnapshot);
 }
 
 // Unified envelope for control + data on one stream.
 // Direction by convention:
-//   Backend -> Agent: exec_req, log_req, cancel_req
+//   Backend -> Agent: exec_req, log_req, cancel_req, policy_update
 //   Agent   -> Backend: ack, status, error, exec_chunk, exec_trailer, log_chunk, log_trailer
 message LinkMsg {
   oneof kind {
     // ---- Backend -> Agent (control) ----
     ExecReq           exec_req        = 1;
     LogReq            log_req         = 2;
-    CancelRequest     cancel_req      = 3;
+    CancelReq         cancel_req      = 3;
+    PolicyUpdate      policy_update   = 4;
 
     // ---- Agent -> Backend (control) ----
     common.v1.Ack       ack     = 10;
@@ -63,12 +63,12 @@ message LogReq {
   uint64 max_rate_bytes_per_sec = 10;   // rate limit for logs
 }
 
-message CancelRequest { string request_id = 1; }
+message CancelReq { string request_id = 1; }
 
 // -------- Status (agent -> backend) --------
 message Status {
   string machine_id   = 1; // systemd machine-id (32 hex chars)
-  string policy_rev   = 2; // "v0" if sealed
+  string policy_rev   = 2; // current policy revision ("" if none, "v0" if sealed)
   string policy_state = 3; // "SEALED" | "SYNCING" | "UNSEALED" | "ERROR"
   string health       = 4; // "READY" | "DEGRADED" | "STALE"
   uint32 uptime_s     = 5;
@@ -77,11 +77,9 @@ message Status {
   string agent_version = 8; // reported in heartbeat
 }
 
-// -------- Policy fetch (agent pulls) --------
-message PolicyGetReq { string have_rev = 1; } // "" or "v0" if sealed
-
-message PolicySnapshot {
-  string revision                 = 1;
+// -------- Policy distribution (backend pushes) --------
+message PolicyUpdate {
+  string revision                     = 1;
   repeated string allow_commands      = 2;
   repeated string allow_log_globs     = 3;
   repeated string allow_journal_units = 4;

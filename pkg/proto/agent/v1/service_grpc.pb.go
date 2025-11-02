@@ -19,8 +19,7 @@ import (
 const _ = grpc.SupportPackageIsVersion8
 
 const (
-	DebugControlService_Stream_FullMethodName    = "/agent.v1.DebugControlService/Stream"
-	DebugControlService_GetPolicy_FullMethodName = "/agent.v1.DebugControlService/GetPolicy"
+	DebugControlService_Stream_FullMethodName = "/agent.v1.DebugControlService/Stream"
 )
 
 // DebugControlServiceClient is the client API for DebugControlService service.
@@ -32,7 +31,6 @@ const (
 // ======================================
 type DebugControlServiceClient interface {
 	Stream(ctx context.Context, opts ...grpc.CallOption) (DebugControlService_StreamClient, error)
-	GetPolicy(ctx context.Context, in *PolicyGetReq, opts ...grpc.CallOption) (*PolicySnapshot, error)
 }
 
 type debugControlServiceClient struct {
@@ -75,16 +73,6 @@ func (x *debugControlServiceStreamClient) Recv() (*LinkMsg, error) {
 	return m, nil
 }
 
-func (c *debugControlServiceClient) GetPolicy(ctx context.Context, in *PolicyGetReq, opts ...grpc.CallOption) (*PolicySnapshot, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(PolicySnapshot)
-	err := c.cc.Invoke(ctx, DebugControlService_GetPolicy_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 // DebugControlServiceServer is the server API for DebugControlService service.
 // All implementations must embed UnimplementedDebugControlServiceServer
 // for forward compatibility
@@ -94,7 +82,6 @@ func (c *debugControlServiceClient) GetPolicy(ctx context.Context, in *PolicyGet
 // ======================================
 type DebugControlServiceServer interface {
 	Stream(DebugControlService_StreamServer) error
-	GetPolicy(context.Context, *PolicyGetReq) (*PolicySnapshot, error)
 	mustEmbedUnimplementedDebugControlServiceServer()
 }
 
@@ -104,9 +91,6 @@ type UnimplementedDebugControlServiceServer struct {
 
 func (UnimplementedDebugControlServiceServer) Stream(DebugControlService_StreamServer) error {
 	return status.Errorf(codes.Unimplemented, "method Stream not implemented")
-}
-func (UnimplementedDebugControlServiceServer) GetPolicy(context.Context, *PolicyGetReq) (*PolicySnapshot, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method GetPolicy not implemented")
 }
 func (UnimplementedDebugControlServiceServer) mustEmbedUnimplementedDebugControlServiceServer() {}
 
@@ -147,36 +131,13 @@ func (x *debugControlServiceStreamServer) Recv() (*LinkMsg, error) {
 	return m, nil
 }
 
-func _DebugControlService_GetPolicy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(PolicyGetReq)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(DebugControlServiceServer).GetPolicy(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: DebugControlService_GetPolicy_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(DebugControlServiceServer).GetPolicy(ctx, req.(*PolicyGetReq))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 // DebugControlService_ServiceDesc is the grpc.ServiceDesc for DebugControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var DebugControlService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "agent.v1.DebugControlService",
 	HandlerType: (*DebugControlServiceServer)(nil),
-	Methods: []grpc.MethodDesc{
-		{
-			MethodName: "GetPolicy",
-			Handler:    _DebugControlService_GetPolicy_Handler,
-		},
-	},
+	Methods:     []grpc.MethodDesc{},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Stream",

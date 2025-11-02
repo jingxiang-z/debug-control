@@ -52,6 +52,16 @@ func (s *Server) handleStatus(statusMsg *agentv1.Status, machineID string, peerA
 
 	// Update connection with heartbeat information
 	s.updateConnectionStatus(machineID, cloneStatus(statusMsg))
+
+	// Push policy if agent's revision is stale
+	if err := s.pushPolicyIfStale(machineID, statusMsg.GetPolicyRev()); err != nil {
+		s.logger.Error("failed to push policy",
+			"machine", machineID,
+			"err", err,
+		)
+		// Don't fail the status handling if policy push fails
+	}
+
 	return nil
 }
 

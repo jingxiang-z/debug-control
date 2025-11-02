@@ -25,9 +25,9 @@ const (
 
 // Config configures the DebugControl gRPC server.
 type Config struct {
-	// DefaultPolicy is the policy snapshot returned when an agent calls GetPolicy.
+	// DefaultPolicy is the policy pushed to agents when they connect or have stale revisions.
 	// If unset, a conservative deny-all policy is used.
-	DefaultPolicy *agentv1.PolicySnapshot
+	DefaultPolicy *agentv1.PolicyUpdate
 
 	// Logger provides structured logs for server events. If nil, slog.Default() is used.
 	Logger *slog.Logger
@@ -38,7 +38,7 @@ type Server struct {
 	agentv1.UnimplementedDebugControlServiceServer
 
 	logger        *slog.Logger
-	defaultPolicy *agentv1.PolicySnapshot
+	defaultPolicy *agentv1.PolicyUpdate
 
 	mu     sync.RWMutex
 	agents map[string]*agentConnection
@@ -68,8 +68,8 @@ func New(cfg Config) *Server {
 	policy := cfg.DefaultPolicy
 	if policy == nil {
 		// A conservative default that keeps the system sealed until a policy controller
-		// pushes an explicit snapshot.
-		policy = &agentv1.PolicySnapshot{
+		// pushes an explicit update.
+		policy = &agentv1.PolicyUpdate{
 			Revision:     "bootstrap-deny-all",
 			DenyAll:      true,
 			MaxExecSec:   0,
@@ -80,7 +80,7 @@ func New(cfg Config) *Server {
 
 	return &Server{
 		logger:        logger.With("component", "agentserver"),
-		defaultPolicy: clonePolicy(policy),
+		defaultPolicy: clonePolicyUpdate(policy),
 		agents:        make(map[string]*agentConnection),
 	}
 }

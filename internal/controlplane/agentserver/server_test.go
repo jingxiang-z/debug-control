@@ -131,12 +131,13 @@ func TestBidirectionalMessaging(t *testing.T) {
 	}
 
 	// Send initial status to update heartbeat
+	// Use matching policy revision to avoid triggering policy push
 	statusMsg := &agentv1.LinkMsg{
 		Kind: &agentv1.LinkMsg_Status{
 			Status: &agentv1.Status{
 				MachineId: machineID,
 				Health:    "READY",
-				PolicyRev: "v1",
+				PolicyRev: "bootstrap-deny-all", // Matches server's default policy
 			},
 		},
 	}
@@ -511,10 +512,10 @@ func TestMachineIDMismatch(t *testing.T) {
 	close(stream.recvCh)
 }
 
-// TestGetPolicy tests the GetPolicy RPC endpoint
-func TestGetPolicy(t *testing.T) {
-	defaultPolicy := &agentv1.PolicySnapshot{
-		Revision:      "test-v1",
+// TestPolicyPushOnStaleRevision tests that policy is pushed when agent reports stale revision
+func TestPolicyPushOnStaleRevision(t *testing.T) {
+	defaultPolicy := &agentv1.PolicyUpdate{
+		Revision:      "test-v2",
 		AllowCommands: []string{"ps", "top"},
 		AllowLogGlobs: []string{"/var/log/*.log"},
 		MaxExecSec:    30,
@@ -524,60 +525,110 @@ func TestGetPolicy(t *testing.T) {
 	}
 
 	srv := New(Config{DefaultPolicy: defaultPolicy})
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
 
-	t.Run("valid request", func(t *testing.T) {
-		req := &agentv1.PolicyGetReq{HaveRev: "v0"}
-		policy, err := srv.GetPolicy(ctx, req)
-		if err != nil {
-			t.Fatalf("GetPolicy failed: %v", err)
+	machineID := "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+	stream := newMockStreamWithMetadata(ctx, machineID)
+
+	// Start the stream handler
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- srv.Stream(stream)
+	}()
+
+	// Wait for registration
+	time.Sleep(100 * time.Millisecond)
+
+	t.Run("pushes policy when agent has stale revision", func(t *testing.T) {
+		// Agent sends status with stale policy revision
+		statusMsg := &agentv1.LinkMsg{
+			Kind: &agentv1.LinkMsg_Status{
+				Status: &agentv1.Status{
+					MachineId:   machineID,
+					PolicyRev:   "v1", // Stale revision
+					Health:      "READY",
+					PolicyState: "UNSEALED",
+				},
+			},
 		}
-		if policy == nil {
-			t.Fatal("expected policy, got nil")
-		}
-		if policy.GetRevision() != "test-v1" {
-			t.Errorf("expected revision 'test-v1', got %q", policy.GetRevision())
-		}
-		if len(policy.GetAllowCommands()) != 2 {
-			t.Errorf("expected 2 allowed commands, got %d", len(policy.GetAllowCommands()))
+		stream.recvCh <- statusMsg
+
+		// Control plane should push policy update
+		select {
+		case msg := <-stream.sendCh:
+			policyUpdate := msg.GetPolicyUpdate()
+			if policyUpdate == nil {
+				t.Fatal("expected policy update to be pushed, got nil")
+			}
+			if policyUpdate.GetRevision() != "test-v2" {
+				t.Errorf("expected revision 'test-v2', got %q", policyUpdate.GetRevision())
+			}
+			if len(policyUpdate.GetAllowCommands()) != 2 {
+				t.Errorf("expected 2 allowed commands, got %d", len(policyUpdate.GetAllowCommands()))
+			}
+		case <-time.After(1 * time.Second):
+			t.Fatal("timeout waiting for policy push")
 		}
 	})
 
-	t.Run("nil request", func(t *testing.T) {
-		policy, err := srv.GetPolicy(ctx, nil)
-		if err == nil {
-			t.Error("expected error for nil request, got nil")
+	t.Run("does not push policy when agent has current revision", func(t *testing.T) {
+		// Agent sends status with current policy revision
+		statusMsg := &agentv1.LinkMsg{
+			Kind: &agentv1.LinkMsg_Status{
+				Status: &agentv1.Status{
+					MachineId:   machineID,
+					PolicyRev:   "test-v2", // Current revision
+					Health:      "READY",
+					PolicyState: "UNSEALED",
+				},
+			},
 		}
-		if policy != nil {
-			t.Error("expected nil policy for error case")
-		}
-		if status.Code(err) != codes.InvalidArgument {
-			t.Errorf("expected InvalidArgument error, got %v", status.Code(err))
+		stream.recvCh <- statusMsg
+
+		// Should NOT push policy update
+		select {
+		case msg := <-stream.sendCh:
+			if msg.GetPolicyUpdate() != nil {
+				t.Error("expected no policy push for current revision")
+			}
+		case <-time.After(200 * time.Millisecond):
+			// Expected - no policy push
 		}
 	})
 
-	t.Run("empty have_rev", func(t *testing.T) {
-		req := &agentv1.PolicyGetReq{HaveRev: ""}
-		policy, err := srv.GetPolicy(ctx, req)
-		if err != nil {
-			t.Fatalf("GetPolicy failed: %v", err)
+	t.Run("pushes policy when agent has empty revision", func(t *testing.T) {
+		// Agent sends status with empty policy revision (first connect)
+		statusMsg := &agentv1.LinkMsg{
+			Kind: &agentv1.LinkMsg_Status{
+				Status: &agentv1.Status{
+					MachineId:   machineID,
+					PolicyRev:   "", // Empty revision
+					Health:      "READY",
+					PolicyState: "SEALED",
+				},
+			},
 		}
-		if policy == nil {
-			t.Fatal("expected policy even with empty have_rev")
+		stream.recvCh <- statusMsg
+
+		// Control plane should push policy update
+		select {
+		case msg := <-stream.sendCh:
+			policyUpdate := msg.GetPolicyUpdate()
+			if policyUpdate == nil {
+				t.Fatal("expected policy update to be pushed for empty revision, got nil")
+			}
+			if policyUpdate.GetRevision() != "test-v2" {
+				t.Errorf("expected revision 'test-v2', got %q", policyUpdate.GetRevision())
+			}
+		case <-time.After(1 * time.Second):
+			t.Fatal("timeout waiting for policy push")
 		}
 	})
 
-	t.Run("returns copy not original", func(t *testing.T) {
-		req := &agentv1.PolicyGetReq{HaveRev: "v0"}
-		policy1, _ := srv.GetPolicy(ctx, req)
-		policy2, _ := srv.GetPolicy(ctx, req)
-
-		// Modify one - should not affect the other
-		policy1.Revision = "modified"
-		if policy2.GetRevision() == "modified" {
-			t.Error("policy should be a copy, not shared reference")
-		}
-	})
+	// Close stream
+	stream.close()
+	close(stream.recvCh)
 }
 
 // TestSendToAgentNonBlocking tests non-blocking send behavior

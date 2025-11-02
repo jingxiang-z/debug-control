@@ -215,19 +215,19 @@ import "debugcontrol/common/v1/control.proto";
 // ======================================
 service DebugControlService {
   rpc Stream(stream LinkMsg) returns (stream LinkMsg);
-  rpc GetPolicy(PolicyGetReq) returns (PolicySnapshot);
 }
 
 // Unified envelope for control + data on one stream.
 // Direction by convention:
-//   Backend -> Agent: exec_req, log_req, cancel_req
+//   Backend -> Agent: exec_req, log_req, cancel_req, policy_update
 //   Agent   -> Backend: ack, status, error, exec_chunk, exec_trailer, log_chunk, log_trailer
 message LinkMsg {
   oneof kind {
     // ---- Backend -> Agent (control) ----
     ExecReq           exec_req        = 1;
     LogReq            log_req         = 2;
-    CancelRequest     cancel_req      = 3;
+    CancelReq         cancel_req      = 3;
+    PolicyUpdate      policy_update   = 4;
 
     // ---- Agent -> Backend (control) ----
     debugcontrol.common.v1.Ack       ack     = 10;
@@ -267,12 +267,12 @@ message LogReq {
   uint64 max_rate_bytes_per_sec = 10;   // rate limit for logs
 }
 
-message CancelRequest { string request_id = 1; }
+message CancelReq { string request_id = 1; }
 
 // -------- Status (agent -> backend) --------
 message Status {
   string machine_id   = 1; // systemd machine-id (32 hex chars)
-  string policy_rev   = 2; // "v0" if sealed
+  string policy_rev   = 2; // current policy revision ("" if none, "v0" if sealed)
   string policy_state = 3; // "SEALED" | "SYNCING" | "UNSEALED" | "ERROR"
   string health       = 4; // "READY" | "DEGRADED" | "STALE"
   uint32 uptime_s     = 5;
@@ -281,11 +281,9 @@ message Status {
   string agent_version = 8; // reported in heartbeat
 }
 
-// -------- Policy fetch (agent pulls) --------
-message PolicyGetReq { string have_rev = 1; } // "" or "v0" if sealed
-
-message PolicySnapshot {
-  string revision                 = 1;
+// -------- Policy distribution (backend pushes) --------
+message PolicyUpdate {
+  string revision                     = 1;
   repeated string allow_commands      = 2;
   repeated string allow_log_globs     = 3;
   repeated string allow_journal_units = 4;
@@ -478,7 +476,10 @@ Defines the allow-lists and resource limits that agents enforce locally.
 ### Policy Management
 
 **Distribution:**
-- Agents poll the control plane every 60 seconds via the `GetPolicy` RPC to retrieve the latest policy.
+- Agents receive policy updates via push through the bidirectional `Stream` connection.
+- On initial connection, agents report their current policy revision in the first `Status` message.
+- Control plane immediately pushes the latest policy if the agent's revision is stale or missing.
+- When policies change (Policy CRD updated), control plane pushes updates to all connected agents.
 - Agents cache the current policy revision locally for fast validation.
 
 **Validation:**
@@ -497,6 +498,7 @@ Defines the allow-lists and resource limits that agents enforce locally.
 **Heartbeats:**
 - Agents periodically send `Status` messages containing health state, policy revision, uptime, local audit queue depth, and agent version.
 - Control plane updates the corresponding Machine CRD status based on heartbeat data.
+- Control plane uses status messages to detect stale policy and push updates as needed.
 
 **Health Monitoring:**
 - Control plane marks machines as "Offline" if heartbeats cease for a configurable duration.
@@ -538,7 +540,7 @@ Defines the allow-lists and resource limits that agents enforce locally.
 This design reflects the v1 MVP with the following scope decisions:
 
 **Included in MVP:**
-- Pull-based policy distribution (agents poll every 60 seconds via `GetPolicy` RPC)
+- Push-based policy distribution via bidirectional stream (sync-on-connect with immediate updates)
 - Timeout and output size limits enforced by agents
 - PostgreSQL audit storage with database-level immutability constraints
 - Request cancellation with graceful termination (SIGTERM → 5s wait → SIGKILL)
@@ -546,7 +548,6 @@ This design reflects the v1 MVP with the following scope decisions:
 - Full audit query API (`ListAudits` RPC and `debugctl audit` commands)
 
 **Deferred to Post-MVP:**
-- Push-based policy updates for sub-minute policy propagation
 - CPU and memory resource limits for command execution
 - Cryptographic signatures on audit records and cold storage archival
 - Automated certificate rotation without downtime
