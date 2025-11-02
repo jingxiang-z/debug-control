@@ -3,6 +3,8 @@ module github.com/jingxiang-z/debug-control
 go 1.24.9
 
 require (
+	github.com/coreos/go-systemd/v22 v22.6.0
+	github.com/fsnotify/fsnotify v1.6.0
 	google.golang.org/grpc v1.76.0
 	google.golang.org/protobuf v1.36.10
 )

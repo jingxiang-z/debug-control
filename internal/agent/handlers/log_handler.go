@@ -41,15 +41,156 @@ func NewLogHandler(sendCh chan *agentv1.LinkMsg, policyCache *policy.Cache, logg
 
 // HandleLogReq processes a log streaming request.
 func (h *LogHandler) HandleLogReq(ctx context.Context, req *agentv1.LogReq) error {
-	// TODO: Send ACK or NACK
-	// TODO: Route to file or journal tailer
-	// TODO: Track in activeLogs
-	// TODO: Stream chunks
-	// TODO: Send LogTrailer when done
-	// TODO: Clean up from activeLogs
-	_ = &commonv1.Ack{}
-	_ = &commonv1.LogTrailer{}
+	requestID := req.GetRequestId()
+
+	h.logger.Info("received log request",
+		"request_id", requestID,
+		"file_path", req.GetFilePath(),
+		"journal_unit", req.GetJournalUnit(),
+		"follow", req.GetFollow(),
+	)
+
+	// 1. Validate request
+	if requestID == "" {
+		return h.sendNack(requestID, "REQUEST_ID_MISSING")
+	}
+
+	// Check source: must have exactly one of file_path or journal_unit
+	hasFile := req.GetFilePath() != ""
+	hasJournal := req.GetJournalUnit() != ""
+
+	if !hasFile && !hasJournal {
+		return h.sendNack(requestID, "SOURCE_MISSING")
+	}
+
+	if hasFile && hasJournal {
+		return h.sendNack(requestID, "SOURCE_AMBIGUOUS")
+	}
+
+	// 2. Check for duplicate request
+	h.mu.Lock()
+	if _, exists := h.activeLogs[requestID]; exists {
+		h.mu.Unlock()
+		return h.sendNack(requestID, "DUPLICATE_REQUEST_ID")
+	}
+
+	// Create cancellable context for this log stream
+	logCtx, cancel := context.WithCancel(ctx)
+	h.activeLogs[requestID] = &logContext{
+		ctx:    logCtx,
+		cancel: cancel,
+	}
+	h.mu.Unlock()
+
+	// 3. Send ACK
+	if err := h.sendAck(requestID, true, ""); err != nil {
+		h.logger.Error("failed to send ACK", "request_id", requestID, "err", err)
+		h.cleanupLog(requestID)
+		return err
+	}
+
+	// 4. Stream logs in goroutine
+	go h.streamLogs(logCtx, req)
+
 	return nil
+}
+
+// streamLogs runs the log streaming and sends the trailer.
+func (h *LogHandler) streamLogs(ctx context.Context, req *agentv1.LogReq) {
+	requestID := req.GetRequestId()
+	defer h.cleanupLog(requestID)
+
+	// Create chunk sender that wraps chunks in LinkMsg
+	chunkSender := func(chunk *commonv1.LogChunk) {
+		msg := &agentv1.LinkMsg{
+			Kind: &agentv1.LinkMsg_LogChunk{LogChunk: chunk},
+		}
+		select {
+		case h.sendCh <- msg:
+		case <-ctx.Done():
+			h.logger.Warn("context cancelled while sending chunk", "request_id", requestID)
+		}
+	}
+
+	// Route to appropriate tailer
+	var result *logs.LogResult
+	var err error
+
+	if req.GetFilePath() != "" {
+		result, err = h.fileTailer.TailFile(ctx, req, chunkSender)
+	} else {
+		result, err = h.journalTailer.TailJournal(ctx, req, chunkSender)
+	}
+
+	// Build and send trailer
+	trailer := &commonv1.LogTrailer{
+		RequestId: requestID,
+	}
+
+	if err != nil {
+		// Streaming failed (policy denial, file not found, etc.)
+		h.logger.Error("log streaming failed", "request_id", requestID, "err", err)
+		trailer.EndedReason = "error"
+		if result != nil {
+			// Use result from tailer if available
+			trailer.PolicyRev = result.PolicyRev
+			trailer.BytesSent = result.BytesSent
+			trailer.Truncated = result.Truncated
+			trailer.EndedReason = result.EndedReason
+			trailer.StartUnixMs = result.StartUnixMs
+			trailer.EndUnixMs = result.EndUnixMs
+		}
+	} else if result != nil {
+		// Streaming completed (may have been cancelled or hit limits)
+		trailer.PolicyRev = result.PolicyRev
+		trailer.BytesSent = result.BytesSent
+		trailer.Truncated = result.Truncated
+		trailer.EndedReason = result.EndedReason
+		trailer.StartUnixMs = result.StartUnixMs
+		trailer.EndUnixMs = result.EndUnixMs
+	}
+
+	// Send trailer
+	trailerMsg := &agentv1.LinkMsg{
+		Kind: &agentv1.LinkMsg_LogTrailer{LogTrailer: trailer},
+	}
+	select {
+	case h.sendCh <- trailerMsg:
+		h.logger.Info("sent log trailer",
+			"request_id", requestID,
+			"ended_reason", trailer.EndedReason,
+			"bytes_sent", trailer.BytesSent,
+		)
+	case <-ctx.Done():
+		h.logger.Warn("context cancelled while sending trailer", "request_id", requestID)
+	}
+}
+
+// sendAck sends an ACK or NACK message.
+func (h *LogHandler) sendAck(requestID string, ok bool, reason string) error {
+	ack := &commonv1.Ack{
+		RequestId: requestID,
+		Ok:        ok,
+		Reason:    reason,
+	}
+	msg := &agentv1.LinkMsg{
+		Kind: &agentv1.LinkMsg_Ack{Ack: ack},
+	}
+	h.sendCh <- msg
+	return nil
+}
+
+// sendNack is a convenience wrapper for sending a NACK.
+func (h *LogHandler) sendNack(requestID string, reason string) error {
+	h.logger.Warn("sending NACK", "request_id", requestID, "reason", reason)
+	return h.sendAck(requestID, false, reason)
+}
+
+// cleanupLog removes a log stream from the active tracking map.
+func (h *LogHandler) cleanupLog(requestID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.activeLogs, requestID)
 }
 
 // CancelLog cancels a running log stream.
@@ -68,4 +209,3 @@ func (h *LogHandler) CancelLog(requestID string) error {
 	h.logger.Info("cancelled log stream", "request_id", requestID)
 	return nil
 }
-
