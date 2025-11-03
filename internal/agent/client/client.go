@@ -37,6 +37,9 @@ const (
 
 	// defaultReconnectMaxRetries is the maximum number of consecutive reconnection failures before giving up (0 = infinite)
 	defaultReconnectMaxRetries = 0
+
+	// connectionTimeout is the timeout for each individual connection attempt
+	connectionTimeout = 5 * time.Second
 )
 
 // Config holds configuration for the agent client.
@@ -178,12 +181,11 @@ func (c *Client) Connect(ctx context.Context) error {
 	c.logger.Info("connecting to control plane", "addr", c.config.ControlPlaneAddr)
 
 	// TODO: Add mTLS credentials instead of insecure
-	conn, err := grpc.DialContext(ctx, c.config.ControlPlaneAddr,
+	conn, err := grpc.NewClient(c.config.ControlPlaneAddr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithBlock(),
 	)
 	if err != nil {
-		return fmt.Errorf("failed to connect: %w", err)
+		return fmt.Errorf("failed to create client: %w", err)
 	}
 
 	c.conn = conn
@@ -285,10 +287,14 @@ func (c *Client) Close() error {
 	c.mu.Lock()
 	c.connected = false
 	c.connectionState = "DISCONNECTED"
+	conn := c.conn
 	c.mu.Unlock()
 
-	if c.conn != nil {
-		return c.conn.Close()
+	if conn != nil {
+		if err := conn.Close(); err != nil {
+			// Ignore "connection closing" errors during shutdown
+			c.logger.Debug("connection close error (expected during shutdown)", "err", err)
+		}
 	}
 
 	return nil
@@ -324,8 +330,11 @@ func (c *Client) connectWithBackoff(ctx context.Context) error {
 			c.logger.Info("attempting to reconnect to control plane", "attempt", attempts+1)
 		}
 
-		// Attempt to connect
-		err := c.Connect(ctx)
+		// Attempt to connect with a timeout for this specific attempt
+		connectCtx, connectCancel := context.WithTimeout(ctx, connectionTimeout)
+		err := c.Connect(connectCtx)
+		connectCancel()
+
 		if err == nil {
 			// Success!
 			c.logger.Info("successfully connected to control plane")
