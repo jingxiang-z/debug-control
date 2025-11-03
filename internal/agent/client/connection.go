@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"errors"
 	"io"
 
@@ -11,14 +12,13 @@ import (
 )
 
 // runSendLoop sends messages from the send channel to the control plane.
-func (c *Client) runSendLoop(errCh chan error) {
+func (c *Client) runSendLoop(ctx context.Context, errCh chan error) {
 	c.logger.Debug("send loop started")
 	defer c.logger.Debug("send loop stopped")
 
 	for {
 		select {
-		case <-c.ctx.Done():
-			errCh <- c.ctx.Err()
+		case <-ctx.Done():
 			return
 		case msg := <-c.sendCh:
 			if msg == nil {
@@ -75,16 +75,23 @@ func (c *Client) bufferAuditTrailer(msg *agentv1.LinkMsg) error {
 }
 
 // runReceiveLoop receives messages from the control plane and routes them to handlers.
-func (c *Client) runReceiveLoop(errCh chan error) {
+func (c *Client) runReceiveLoop(ctx context.Context, errCh chan error) {
 	c.logger.Debug("receive loop started")
 	defer c.logger.Debug("receive loop stopped")
 
 	for {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+			// Continue to receive
+		}
+
 		msg, err := c.stream.Recv()
 		if err != nil {
 			if errors.Is(err, io.EOF) || status.Code(err) == codes.Canceled {
 				c.logger.Info("stream closed by control plane")
-				errCh <- nil
+				errCh <- err
 				return
 			}
 			c.logger.Error("stream receive failed", "err", err)

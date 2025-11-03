@@ -28,17 +28,29 @@ const (
 
 	// defaultAuditQueuePath is the default path for the audit queue file
 	defaultAuditQueuePath = "/var/lib/debugd/audit.queue"
+
+	// defaultReconnectBaseDelay is the initial delay before reconnection attempts
+	defaultReconnectBaseDelay = 1 * time.Second
+
+	// defaultReconnectMaxDelay is the maximum delay between reconnection attempts
+	defaultReconnectMaxDelay = 60 * time.Second
+
+	// defaultReconnectMaxRetries is the maximum number of consecutive reconnection failures before giving up (0 = infinite)
+	defaultReconnectMaxRetries = 0
 )
 
 // Config holds configuration for the agent client.
 type Config struct {
-	ControlPlaneAddr  string
-	MachineID         string
-	Logger            *slog.Logger
-	HeartbeatInterval time.Duration
-	AgentVersion      string
-	AuditQueuePath    string // Path to audit queue file
-	AuditQueueSize    int    // Max number of audit records to buffer
+	ControlPlaneAddr    string
+	MachineID           string
+	Logger              *slog.Logger
+	HeartbeatInterval   time.Duration
+	AgentVersion        string
+	AuditQueuePath      string        // Path to audit queue file
+	AuditQueueSize      int           // Max number of audit records to buffer
+	ReconnectBaseDelay  time.Duration // Initial delay before reconnection attempts
+	ReconnectMaxDelay   time.Duration // Maximum delay between reconnection attempts
+	ReconnectMaxRetries int           // Max consecutive failures before giving up (0 = infinite)
 }
 
 // Client manages the agent's connection to the control plane.
@@ -67,10 +79,12 @@ type Client struct {
 	cancelHandler *handlers.CancelHandler
 
 	// State tracking
-	mu         sync.RWMutex
-	connected  bool
-	startTime  time.Time
-	lastPolicy string // Current policy revision
+	mu                sync.RWMutex
+	connected         bool
+	connectionState   string // CONNECTED, DISCONNECTED, RECONNECTING
+	startTime         time.Time
+	lastPolicy        string // Current policy revision
+	reconnectAttempts int    // Current consecutive reconnect attempts
 
 	// Lifecycle
 	ctx    context.Context
@@ -104,16 +118,27 @@ func New(config Config) (*Client, error) {
 		config.AuditQueueSize = defaultAuditQueueSize
 	}
 
+	if config.ReconnectBaseDelay == 0 {
+		config.ReconnectBaseDelay = defaultReconnectBaseDelay
+	}
+
+	if config.ReconnectMaxDelay == 0 {
+		config.ReconnectMaxDelay = defaultReconnectMaxDelay
+	}
+
+	// ReconnectMaxRetries can be 0 (infinite), so don't set a default if not specified
+
 	ctx, cancel := context.WithCancel(context.Background())
 
 	c := &Client{
-		config:      config,
-		logger:      logger.With("component", "agent-client", "machine", config.MachineID),
-		policyCache: policy.NewCache(),
-		sendCh:      make(chan *agentv1.LinkMsg, sendChannelBufferSize),
-		startTime:   time.Now(),
-		ctx:         ctx,
-		cancel:      cancel,
+		config:          config,
+		logger:          logger.With("component", "agent-client", "machine", config.MachineID),
+		policyCache:     policy.NewCache(),
+		sendCh:          make(chan *agentv1.LinkMsg, sendChannelBufferSize),
+		startTime:       time.Now(),
+		connectionState: "DISCONNECTED",
+		ctx:             ctx,
+		cancel:          cancel,
 	}
 
 	// Initialize audit queue
@@ -180,6 +205,8 @@ func (c *Client) Connect(ctx context.Context) error {
 	c.stream = stream
 	c.mu.Lock()
 	c.connected = true
+	c.connectionState = "CONNECTED"
+	c.reconnectAttempts = 0 // Reset reconnect counter on successful connection
 	c.mu.Unlock()
 
 	c.logger.Info("connected to control plane")
@@ -190,27 +217,62 @@ func (c *Client) Connect(ctx context.Context) error {
 func (c *Client) Run(ctx context.Context) error {
 	c.logger.Info("starting agent")
 
-	// Connect to control plane
-	if err := c.Connect(ctx); err != nil {
-		return fmt.Errorf("initial connection failed: %w", err)
-	}
+	for {
+		// Attempt to connect (or reconnect)
+		if err := c.connectWithBackoff(ctx); err != nil {
+			// Only exit if context was cancelled
+			if ctx.Err() != nil {
+				c.logger.Info("agent stopping (context cancelled during connection)")
+				return ctx.Err()
+			}
+			// Otherwise, max retries exceeded
+			return fmt.Errorf("connection failed after max retries: %w", err)
+		}
 
-	// Start background goroutines
-	errCh := make(chan error, 4)
+		// Start background goroutines
+		errCh := make(chan error, 4)
+		loopCtx, loopCancel := context.WithCancel(ctx)
 
-	go c.runSendLoop(errCh)
-	go c.runReceiveLoop(errCh)
-	go c.runHeartbeatLoop(errCh)
-	go c.runAuditUploaderLoop(errCh)
+		go c.runSendLoop(loopCtx, errCh)
+		go c.runReceiveLoop(loopCtx, errCh)
+		go c.runHeartbeatLoop(loopCtx, errCh)
+		go c.runAuditUploaderLoop(loopCtx, errCh)
 
-	// Wait for error or context cancellation
-	select {
-	case err := <-errCh:
-		c.logger.Error("agent loop failed", "err", err)
-		return err
-	case <-ctx.Done():
-		c.logger.Info("agent stopping (context cancelled)")
-		return ctx.Err()
+		// Wait for error or context cancellation
+		var loopErr error
+		select {
+		case loopErr = <-errCh:
+			c.logger.Warn("connection lost", "err", loopErr)
+		case <-ctx.Done():
+			c.logger.Info("agent stopping (context cancelled)")
+			loopCancel()
+			return ctx.Err()
+		}
+
+		// Cancel the loop context to stop all goroutines
+		loopCancel()
+
+		// Mark as disconnected
+		c.mu.Lock()
+		c.connected = false
+		c.connectionState = "DISCONNECTED"
+		c.mu.Unlock()
+
+		// Close the current connection
+		if c.conn != nil {
+			c.conn.Close()
+			c.conn = nil
+		}
+		c.stream = nil
+
+		// Check if this was an explicit shutdown (context cancelled)
+		if ctx.Err() != nil {
+			c.logger.Info("agent stopping (context cancelled)")
+			return ctx.Err()
+		}
+
+		// Otherwise, attempt to reconnect
+		c.logger.Info("will attempt to reconnect to control plane")
 	}
 }
 
@@ -222,6 +284,7 @@ func (c *Client) Close() error {
 
 	c.mu.Lock()
 	c.connected = false
+	c.connectionState = "DISCONNECTED"
 	c.mu.Unlock()
 
 	if c.conn != nil {
@@ -231,11 +294,91 @@ func (c *Client) Close() error {
 	return nil
 }
 
+// connectWithBackoff attempts to connect with exponential backoff.
+// Returns error only if max retries exceeded or context cancelled.
+func (c *Client) connectWithBackoff(ctx context.Context) error {
+	c.mu.Lock()
+	c.reconnectAttempts = 0
+	c.mu.Unlock()
+
+	for {
+		// Check if context was cancelled
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		c.mu.Lock()
+		attempts := c.reconnectAttempts
+		c.connectionState = "RECONNECTING"
+		c.mu.Unlock()
+
+		// Check if we've exceeded max retries (if configured)
+		if c.config.ReconnectMaxRetries > 0 && attempts >= c.config.ReconnectMaxRetries {
+			return fmt.Errorf("max reconnection attempts (%d) exceeded", c.config.ReconnectMaxRetries)
+		}
+
+		// Log connection attempt
+		if attempts == 0 {
+			c.logger.Info("attempting to connect to control plane")
+		} else {
+			c.logger.Info("attempting to reconnect to control plane", "attempt", attempts+1)
+		}
+
+		// Attempt to connect
+		err := c.Connect(ctx)
+		if err == nil {
+			// Success!
+			c.logger.Info("successfully connected to control plane")
+			return nil
+		}
+
+		// Connection failed, increment attempts
+		c.mu.Lock()
+		c.reconnectAttempts++
+		attempts = c.reconnectAttempts
+		c.mu.Unlock()
+
+		c.logger.Warn("connection attempt failed", "err", err, "attempt", attempts)
+
+		// Calculate backoff delay
+		delay := c.calculateBackoff(attempts)
+		c.logger.Info("waiting before next reconnection attempt", "delay", delay)
+
+		// Wait with context awareness
+		select {
+		case <-time.After(delay):
+			// Continue to next attempt
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// calculateBackoff calculates exponential backoff delay.
+func (c *Client) calculateBackoff(attempt int) time.Duration {
+	// Exponential backoff: baseDelay * 2^attempt
+	delay := c.config.ReconnectBaseDelay * (1 << uint(attempt))
+
+	// Cap at max delay
+	if delay > c.config.ReconnectMaxDelay {
+		delay = c.config.ReconnectMaxDelay
+	}
+
+	return delay
+}
+
 // IsConnected returns whether the client is currently connected.
 func (c *Client) IsConnected() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.connected
+}
+
+// GetConnectionState returns the current connection state.
+func (c *Client) GetConnectionState() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.connectionState
 }
 
 // Uptime returns how long the agent has been running.
@@ -244,10 +387,10 @@ func (c *Client) Uptime() time.Duration {
 }
 
 // runAuditUploaderLoop runs the audit uploader in a background goroutine.
-func (c *Client) runAuditUploaderLoop(errCh chan error) {
-	if err := c.auditUploader.Start(c.ctx); err != nil {
+func (c *Client) runAuditUploaderLoop(ctx context.Context, errCh chan error) {
+	if err := c.auditUploader.Start(ctx); err != nil {
 		// Only report error if it's not a cancellation
-		if c.ctx.Err() == nil {
+		if ctx.Err() == nil {
 			errCh <- fmt.Errorf("audit uploader failed: %w", err)
 		}
 	}

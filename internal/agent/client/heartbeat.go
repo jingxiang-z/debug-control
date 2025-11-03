@@ -1,13 +1,14 @@
 package client
 
 import (
+	"context"
 	"time"
 
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 )
 
 // runHeartbeatLoop periodically sends status/heartbeat messages to the control plane.
-func (c *Client) runHeartbeatLoop(errCh chan error) {
+func (c *Client) runHeartbeatLoop(ctx context.Context, errCh chan error) {
 	c.logger.Debug("heartbeat loop started")
 	defer c.logger.Debug("heartbeat loop stopped")
 
@@ -21,7 +22,7 @@ func (c *Client) runHeartbeatLoop(errCh chan error) {
 
 	for {
 		select {
-		case <-c.ctx.Done():
+		case <-ctx.Done():
 			return
 		case <-ticker.C:
 			if err := c.sendHeartbeat(); err != nil {
@@ -39,10 +40,24 @@ func (c *Client) sendHeartbeat() error {
 		policyRev = "v0" // Sealed state
 	}
 
-	// Determine policy state
+	// Get connection state
+	connState := c.GetConnectionState()
+
+	// Determine policy state and health
 	policyState := "SEALED"
 	health := "STALE"
-	if c.policyCache.GetRevision() != "" {
+
+	// If disconnected or reconnecting, always report DEGRADED
+	if connState == "DISCONNECTED" || connState == "RECONNECTING" {
+		health = "DEGRADED"
+		if c.policyCache.GetRevision() != "" {
+			if c.policyCache.IsStale() {
+				policyState = "STALE"
+			} else {
+				policyState = "UNSEALED"
+			}
+		}
+	} else if c.policyCache.GetRevision() != "" {
 		if c.policyCache.IsStale() {
 			policyState = "STALE"
 			health = "DEGRADED"
@@ -71,6 +86,7 @@ func (c *Client) sendHeartbeat() error {
 	c.logger.Debug("sending heartbeat",
 		"policy_rev", policyRev,
 		"health", health,
+		"connection_state", connState,
 		"uptime_s", status.UptimeS,
 	)
 
