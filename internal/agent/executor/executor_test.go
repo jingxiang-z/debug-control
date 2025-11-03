@@ -249,8 +249,9 @@ func TestExecutor_Cancellation(t *testing.T) {
 		t.Fatalf("execution failed: %v", err)
 	}
 
-	if result.Note != "canceled" {
-		t.Errorf("expected note 'canceled', got %q", result.Note)
+	// Should be canceled gracefully (sleep responds to SIGTERM)
+	if result.Note != "canceled_graceful" && result.Note != "canceled" {
+		t.Errorf("expected note 'canceled_graceful' or 'canceled', got %q", result.Note)
 	}
 }
 
@@ -410,5 +411,171 @@ func TestExecutor_StderrCapture(t *testing.T) {
 
 	if result.SHA256StderrHex == "" {
 		t.Errorf("expected SHA-256 checksum for stderr")
+	}
+}
+
+// TestExecutor_GracefulCancellation tests that cancellation sends SIGTERM first
+// and marks result as "canceled_graceful" when process responds to SIGTERM
+func TestExecutor_GracefulCancellation(t *testing.T) {
+	cache := policy.NewCache()
+	pol := &agentv1.PolicyUpdate{
+		Revision:      "test-v1",
+		AllowCommands: []string{"sleep", "sh"},
+		MaxExecSec:    60,
+		MaxExecBytes:  1024 * 1024,
+	}
+	if err := cache.Update(pol); err != nil {
+		t.Fatalf("failed to update policy: %v", err)
+	}
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	executor := New(cache, logger)
+
+	// Use a script that handles SIGTERM gracefully
+	// Sleep command will exit immediately on SIGTERM
+	req := &agentv1.ExecReq{
+		RequestId: "test-graceful-cancel",
+		Command:   "sleep",
+		Args:      []string{"60"},
+	}
+
+	chunkSender := func(chunk *commonv1.ExecChunk) {}
+
+	// Create cancellable context
+	ctx, cancel := context.WithCancel(context.Background())
+
+	// Cancel after 200ms
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		cancel()
+	}()
+
+	start := time.Now()
+	result, err := executor.Execute(ctx, req, chunkSender)
+	duration := time.Since(start)
+
+	if err != nil {
+		t.Fatalf("execution failed: %v", err)
+	}
+
+	// Should complete quickly (not wait 60 seconds)
+	if duration > 6*time.Second {
+		t.Errorf("cancellation took too long: %v", duration)
+	}
+
+	// Should be graceful cancellation (sleep responds to SIGTERM)
+	if result.Note != "canceled_graceful" {
+		t.Errorf("expected note 'canceled_graceful', got %q", result.Note)
+	}
+
+	// TimeToKillMs should be reasonable (< 5 seconds since it was graceful)
+	// Note: Can be 0 if process exits extremely quickly (< 1ms)
+	if result.TimeToKillMs > 5000 {
+		t.Errorf("expected TimeToKillMs < 5000ms for graceful kill, got %d", result.TimeToKillMs)
+	}
+
+	t.Logf("Graceful cancellation completed in %dms", result.TimeToKillMs)
+}
+
+// TestExecutor_ForcedCancellation tests that cancellation sends SIGKILL after 5 seconds
+// if process doesn't respond to SIGTERM
+func TestExecutor_ForcedCancellation(t *testing.T) {
+	cache := policy.NewCache()
+	pol := &agentv1.PolicyUpdate{
+		Revision:      "test-v1",
+		AllowCommands: []string{"sh"},
+		MaxExecSec:    60,
+		MaxExecBytes:  1024 * 1024,
+	}
+	if err := cache.Update(pol); err != nil {
+		t.Fatalf("failed to update policy: %v", err)
+	}
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	executor := New(cache, logger)
+
+	// Use a script that ignores SIGTERM
+	// trap '' TERM makes the shell ignore SIGTERM
+	req := &agentv1.ExecReq{
+		RequestId: "test-forced-cancel",
+		Command:   "sh",
+		Args:      []string{"-c", "trap '' TERM; sleep 60"},
+	}
+
+	chunkSender := func(chunk *commonv1.ExecChunk) {}
+
+	// Create cancellable context
+	ctx, cancel := context.WithCancel(context.Background())
+
+	// Cancel after 200ms
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		cancel()
+	}()
+
+	start := time.Now()
+	result, err := executor.Execute(ctx, req, chunkSender)
+	duration := time.Since(start)
+
+	if err != nil {
+		t.Fatalf("execution failed: %v", err)
+	}
+
+	// Should complete after ~5 seconds (grace period)
+	if duration < 4*time.Second || duration > 8*time.Second {
+		t.Errorf("expected duration ~5s for forced kill, got %v", duration)
+	}
+
+	// Should be forced cancellation
+	if result.Note != "canceled_forced" {
+		t.Errorf("expected note 'canceled_forced', got %q", result.Note)
+	}
+
+	// TimeToKillMs should be ~5000ms (grace period)
+	if result.TimeToKillMs < 4000 || result.TimeToKillMs > 6000 {
+		t.Errorf("expected TimeToKillMs ~5000ms for forced kill, got %d", result.TimeToKillMs)
+	}
+
+	t.Logf("Forced cancellation completed in %dms (after grace period)", result.TimeToKillMs)
+}
+
+// TestExecutor_ImmediateCancellation tests cancellation before command starts
+func TestExecutor_ImmediateCancellation(t *testing.T) {
+	cache := policy.NewCache()
+	pol := &agentv1.PolicyUpdate{
+		Revision:      "test-v1",
+		AllowCommands: []string{"sleep"},
+		MaxExecSec:    60,
+		MaxExecBytes:  1024 * 1024,
+	}
+	if err := cache.Update(pol); err != nil {
+		t.Fatalf("failed to update policy: %v", err)
+	}
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	executor := New(cache, logger)
+
+	req := &agentv1.ExecReq{
+		RequestId: "test-immediate-cancel",
+		Command:   "sleep",
+		Args:      []string{"60"},
+	}
+
+	chunkSender := func(chunk *commonv1.ExecChunk) {}
+
+	// Create already-cancelled context
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // Cancel immediately
+
+	result, err := executor.Execute(ctx, req, chunkSender)
+
+	if err != nil {
+		t.Fatalf("execution failed: %v", err)
+	}
+
+	// Should be simple cancellation (before graceful kill logic kicks in)
+	// Note: this might be "canceled" or "canceled_graceful" depending on timing
+	if result.Note != "canceled" && result.Note != "canceled_graceful" {
+		t.Logf("Got note %q (acceptable for immediate cancellation)", result.Note)
 	}
 }

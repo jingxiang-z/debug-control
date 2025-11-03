@@ -43,6 +43,7 @@ type ExecResult struct {
 	TruncatedStderr bool
 	StartUnixMs     int64
 	EndUnixMs       int64
+	TimeToKillMs    uint32 // Time from cancel to process termination
 }
 
 // Execute runs a command and streams output chunks.
@@ -104,9 +105,10 @@ func (e *Executor) Execute(
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(execCtx, resolvedPath, req.GetArgs()...)
+	// Use exec.Command (not CommandContext) so we can implement graceful kill
+	cmd := exec.Command(resolvedPath, req.GetArgs()...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Setpgid: true, // Create new process group for clean cancellation
+		Setpgid: true, // Create new process group for graceful cancellation
 	}
 
 	// Create pipes for stdout and stderr
@@ -128,6 +130,66 @@ func (e *Executor) Execute(
 	}
 
 	e.logger.Debug("command started", "request_id", req.GetRequestId(), "pid", cmd.Process.Pid)
+
+	// Track cancellation details for graceful shutdown
+	var cancelTime time.Time
+	var killWasForced bool
+	var killMu sync.Mutex
+
+	// Monitor for cancellation and implement graceful shutdown
+	cancelDone := make(chan struct{})
+	cancelComplete := make(chan struct{}) // Signals when cancel goroutine has finished
+	go func() {
+		defer close(cancelComplete) // Signal completion when goroutine exits
+
+		<-execCtx.Done()
+
+		// Check if this is a cancellation (not timeout)
+		if execCtx.Err() != context.DeadlineExceeded {
+			killMu.Lock()
+			cancelTime = time.Now()
+			killMu.Unlock()
+
+			e.logger.Info("cancellation requested, sending SIGTERM",
+				"request_id", req.GetRequestId(),
+				"pid", cmd.Process.Pid,
+			)
+
+			// Send SIGTERM to the process group
+			pgid := cmd.Process.Pid
+			if err := syscall.Kill(-pgid, syscall.SIGTERM); err != nil {
+				e.logger.Warn("failed to send SIGTERM", "request_id", req.GetRequestId(), "err", err)
+			}
+
+			// Wait up to 5 seconds for graceful shutdown
+			gracePeriod := 5 * time.Second
+			graceTimer := time.NewTimer(gracePeriod)
+			defer graceTimer.Stop()
+
+			select {
+			case <-cancelDone:
+				// Process exited gracefully
+				e.logger.Info("process terminated gracefully",
+					"request_id", req.GetRequestId(),
+					"duration", time.Since(cancelTime),
+				)
+			case <-graceTimer.C:
+				// Grace period expired, send SIGKILL
+				killMu.Lock()
+				killWasForced = true
+				killMu.Unlock()
+
+				e.logger.Warn("grace period expired, sending SIGKILL",
+					"request_id", req.GetRequestId(),
+					"grace_period", gracePeriod,
+				)
+
+				if err := syscall.Kill(-pgid, syscall.SIGKILL); err != nil {
+					e.logger.Error("failed to send SIGKILL", "request_id", req.GetRequestId(), "err", err)
+				}
+			}
+		}
+	}()
 
 	// Stream stdout and stderr concurrently
 	var wg sync.WaitGroup
@@ -184,6 +246,12 @@ func (e *Executor) Execute(
 	endTime := time.Now()
 	result.EndUnixMs = endTime.UnixMilli()
 
+	// Signal that process has exited (for graceful cancellation goroutine)
+	close(cancelDone)
+
+	// Wait for cancellation goroutine to complete before reading final state
+	<-cancelComplete
+
 	// Determine exit status and note
 	if waitErr != nil {
 		if exitErr, ok := waitErr.(*exec.ExitError); ok {
@@ -194,11 +262,38 @@ func (e *Executor) Execute(
 					"request_id", req.GetRequestId(),
 					"timeout", timeout,
 				)
-			} else if ctx.Err() == context.Canceled {
-				result.Note = "canceled"
-				e.logger.Info("command canceled",
-					"request_id", req.GetRequestId(),
-				)
+			} else if ctx.Err() == context.Canceled || execCtx.Err() == context.Canceled {
+				// Cancellation occurred - determine if graceful or forced
+				killMu.Lock()
+				wasCanceled := !cancelTime.IsZero()
+				wasForced := killWasForced
+				if wasCanceled {
+					timeToKill := endTime.Sub(cancelTime)
+					result.TimeToKillMs = uint32(timeToKill.Milliseconds())
+				}
+				killMu.Unlock()
+
+				if wasCanceled {
+					if wasForced {
+						result.Note = "canceled_forced"
+						e.logger.Info("command killed forcefully after grace period",
+							"request_id", req.GetRequestId(),
+							"time_to_kill_ms", result.TimeToKillMs,
+						)
+					} else {
+						result.Note = "canceled_graceful"
+						e.logger.Info("command terminated gracefully",
+							"request_id", req.GetRequestId(),
+							"time_to_kill_ms", result.TimeToKillMs,
+						)
+					}
+				} else {
+					// Canceled before command started
+					result.Note = "canceled"
+					e.logger.Info("command canceled",
+						"request_id", req.GetRequestId(),
+					)
+				}
 			} else {
 				result.Note = "failed"
 			}
