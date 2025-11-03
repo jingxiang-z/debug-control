@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 
+	"github.com/jingxiang-z/debug-control/internal/agent/audit"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -26,11 +27,51 @@ func (c *Client) runSendLoop(errCh chan error) {
 
 			if err := c.stream.Send(msg); err != nil {
 				c.logger.Error("failed to send message", "err", err)
+
+				// If this is an audit trailer (ExecTrailer or LogTrailer), buffer it
+				if c.isAuditTrailer(msg) {
+					c.logger.Warn("buffering audit trailer due to send failure")
+					if bufferErr := c.bufferAuditTrailer(msg); bufferErr != nil {
+						c.logger.Error("failed to buffer audit trailer", "err", bufferErr)
+					}
+				}
+
+				// Terminate the send loop on any send error
 				errCh <- err
 				return
 			}
 		}
 	}
+}
+
+// isAuditTrailer checks if a message is an audit trailer that should be buffered.
+func (c *Client) isAuditTrailer(msg *agentv1.LinkMsg) bool {
+	return msg.GetExecTrailer() != nil || msg.GetLogTrailer() != nil
+}
+
+// bufferAuditTrailer adds an audit trailer to the queue for later retry.
+func (c *Client) bufferAuditTrailer(msg *agentv1.LinkMsg) error {
+	var record *audit.Record
+
+	if execTrailer := msg.GetExecTrailer(); execTrailer != nil {
+		record = &audit.Record{
+			ID:          execTrailer.GetRequestId(),
+			Type:        audit.RecordTypeExec,
+			ExecTrailer: execTrailer,
+		}
+	} else if logTrailer := msg.GetLogTrailer(); logTrailer != nil {
+		record = &audit.Record{
+			ID:         logTrailer.GetRequestId(),
+			Type:       audit.RecordTypeLog,
+			LogTrailer: logTrailer,
+		}
+	}
+
+	if record == nil {
+		return nil
+	}
+
+	return c.auditQueue.Enqueue(record)
 }
 
 // runReceiveLoop receives messages from the control plane and routes them to handlers.

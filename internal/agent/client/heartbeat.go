@@ -58,7 +58,7 @@ func (c *Client) sendHeartbeat() error {
 		PolicyState:  policyState,
 		Health:       health,
 		UptimeS:      uint32(c.Uptime().Seconds()),
-		AuditQ:       0, // TODO: Report actual audit queue depth
+		AuditQ:       uint32(c.GetAuditQueueDepth()),
 		AgentVersion: c.config.AgentVersion,
 	}
 

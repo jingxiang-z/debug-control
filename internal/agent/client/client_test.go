@@ -3,11 +3,14 @@ package client
 import (
 	"log/slog"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
 
 func TestNew(t *testing.T) {
+	tmpDir := t.TempDir()
+
 	tests := []struct {
 		name    string
 		config  Config
@@ -20,13 +23,15 @@ func TestNew(t *testing.T) {
 				MachineID:        "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
 				Logger:           slog.New(slog.NewTextHandler(os.Stdout, nil)),
 				AgentVersion:     "v0.1.0-test",
+				AuditQueuePath:   filepath.Join(tmpDir, "audit1.queue"),
 			},
 			wantErr: false,
 		},
 		{
 			name: "missing control plane address",
 			config: Config{
-				MachineID: "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+				MachineID:      "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+				AuditQueuePath: filepath.Join(tmpDir, "audit2.queue"),
 			},
 			wantErr: true,
 		},
@@ -34,6 +39,7 @@ func TestNew(t *testing.T) {
 			name: "missing machine ID",
 			config: Config{
 				ControlPlaneAddr: "localhost:8443",
+				AuditQueuePath:   filepath.Join(tmpDir, "audit3.queue"),
 			},
 			wantErr: true,
 		},
@@ -42,6 +48,7 @@ func TestNew(t *testing.T) {
 			config: Config{
 				ControlPlaneAddr: "localhost:8443",
 				MachineID:        "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+				AuditQueuePath:   filepath.Join(tmpDir, "audit4.queue"),
 			},
 			wantErr: false,
 		},
@@ -81,15 +88,24 @@ func TestNew(t *testing.T) {
 				if client.cancelHandler == nil {
 					t.Error("cancelHandler not initialized")
 				}
+				if client.auditQueue == nil {
+					t.Error("auditQueue not initialized")
+				}
+				if client.auditUploader == nil {
+					t.Error("auditUploader not initialized")
+				}
 			}
 		})
 	}
 }
 
 func TestUptime(t *testing.T) {
+	tmpDir := t.TempDir()
+
 	config := Config{
 		ControlPlaneAddr: "localhost:8443",
 		MachineID:        "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+		AuditQueuePath:   filepath.Join(tmpDir, "audit.queue"),
 	}
 
 	client, err := New(config)
@@ -107,9 +123,12 @@ func TestUptime(t *testing.T) {
 }
 
 func TestIsConnected(t *testing.T) {
+	tmpDir := t.TempDir()
+
 	config := Config{
 		ControlPlaneAddr: "localhost:8443",
 		MachineID:        "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+		AuditQueuePath:   filepath.Join(tmpDir, "audit.queue"),
 	}
 
 	client, err := New(config)

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jingxiang-z/debug-control/internal/agent/audit"
 	"github.com/jingxiang-z/debug-control/internal/agent/handlers"
 	"github.com/jingxiang-z/debug-control/internal/agent/policy"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
@@ -21,6 +22,12 @@ const (
 
 	// defaultHeartbeatInterval is how often to send status updates
 	defaultHeartbeatInterval = 30 * time.Second
+
+	// defaultAuditQueueSize is the maximum number of audit records to buffer
+	defaultAuditQueueSize = 1000
+
+	// defaultAuditQueuePath is the default path for the audit queue file
+	defaultAuditQueuePath = "/var/lib/debugd/audit.queue"
 )
 
 // Config holds configuration for the agent client.
@@ -30,6 +37,8 @@ type Config struct {
 	Logger            *slog.Logger
 	HeartbeatInterval time.Duration
 	AgentVersion      string
+	AuditQueuePath    string // Path to audit queue file
+	AuditQueueSize    int    // Max number of audit records to buffer
 }
 
 // Client manages the agent's connection to the control plane.
@@ -48,6 +57,10 @@ type Client struct {
 	// Policy management
 	policyCache *policy.Cache
 
+	// Audit log management
+	auditQueue    *audit.Queue
+	auditUploader *audit.Uploader
+
 	// Handlers
 	execHandler   *handlers.ExecHandler
 	logHandler    *handlers.LogHandler
@@ -57,7 +70,7 @@ type Client struct {
 	mu         sync.RWMutex
 	connected  bool
 	startTime  time.Time
-	lastPolicy string  // Current policy revision
+	lastPolicy string // Current policy revision
 
 	// Lifecycle
 	ctx    context.Context
@@ -83,6 +96,14 @@ func New(config Config) (*Client, error) {
 		config.HeartbeatInterval = defaultHeartbeatInterval
 	}
 
+	if config.AuditQueuePath == "" {
+		config.AuditQueuePath = defaultAuditQueuePath
+	}
+
+	if config.AuditQueueSize <= 0 {
+		config.AuditQueueSize = defaultAuditQueueSize
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 
 	c := &Client{
@@ -95,7 +116,31 @@ func New(config Config) (*Client, error) {
 		cancel:      cancel,
 	}
 
-	// Initialize handlers
+	// Initialize audit queue
+	auditQueue, err := audit.NewQueue(audit.QueueConfig{
+		MaxSize:  config.AuditQueueSize,
+		FilePath: config.AuditQueuePath,
+		Logger:   logger,
+	})
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("failed to create audit queue: %w", err)
+	}
+	c.auditQueue = auditQueue
+
+	// Initialize audit uploader
+	auditUploader, err := audit.NewUploader(audit.UploaderConfig{
+		Queue:    auditQueue,
+		SendFunc: c.sendMessageDirect, // Use direct send function that doesn't go through channel
+		Logger:   logger,
+	})
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("failed to create audit uploader: %w", err)
+	}
+	c.auditUploader = auditUploader
+
+	// Initialize handlers with audit queue
 	c.execHandler = handlers.NewExecHandler(c.sendCh, c.policyCache, logger)
 	c.logHandler = handlers.NewLogHandler(c.sendCh, c.policyCache, logger)
 	c.cancelHandler = handlers.NewCancelHandler(c.execHandler, c.logHandler, logger)
@@ -151,11 +196,12 @@ func (c *Client) Run(ctx context.Context) error {
 	}
 
 	// Start background goroutines
-	errCh := make(chan error, 3)
+	errCh := make(chan error, 4)
 
 	go c.runSendLoop(errCh)
 	go c.runReceiveLoop(errCh)
 	go c.runHeartbeatLoop(errCh)
+	go c.runAuditUploaderLoop(errCh)
 
 	// Wait for error or context cancellation
 	select {
@@ -195,4 +241,33 @@ func (c *Client) IsConnected() bool {
 // Uptime returns how long the agent has been running.
 func (c *Client) Uptime() time.Duration {
 	return time.Since(c.startTime)
+}
+
+// runAuditUploaderLoop runs the audit uploader in a background goroutine.
+func (c *Client) runAuditUploaderLoop(errCh chan error) {
+	if err := c.auditUploader.Start(c.ctx); err != nil {
+		// Only report error if it's not a cancellation
+		if c.ctx.Err() == nil {
+			errCh <- fmt.Errorf("audit uploader failed: %w", err)
+		}
+	}
+}
+
+// sendMessageDirect sends a message directly to the stream without going through the channel.
+// This is used by the audit uploader to avoid circular buffering issues.
+func (c *Client) sendMessageDirect(msg *agentv1.LinkMsg) error {
+	c.mu.RLock()
+	stream := c.stream
+	c.mu.RUnlock()
+
+	if stream == nil {
+		return fmt.Errorf("stream not connected")
+	}
+
+	return stream.Send(msg)
+}
+
+// GetAuditQueueDepth returns the current audit queue depth for heartbeat reporting.
+func (c *Client) GetAuditQueueDepth() int {
+	return c.auditQueue.Size()
 }
