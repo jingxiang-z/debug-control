@@ -15,7 +15,7 @@ service DebugControlService {
 
 // Unified envelope for control + data on one stream.
 // Direction by convention:
-//   Backend -> Agent: exec_req, log_req, cancel_req, policy_update
+//   Backend -> Agent: exec_req, log_req, cancel_req
 //   Agent   -> Backend: ack, status, error, exec_chunk, exec_trailer, log_chunk, log_trailer
 message LinkMsg {
   oneof kind {
@@ -23,7 +23,6 @@ message LinkMsg {
     ExecReq           exec_req        = 1;
     LogReq            log_req         = 2;
     CancelReq         cancel_req      = 3;
-    PolicyUpdate      policy_update   = 4;
 
     // ---- Agent -> Backend (control) ----
     common.v1.Ack       ack     = 10;
@@ -44,8 +43,11 @@ message ExecReq {
   string machine_id       = 2;
   string command          = 3;          // canonical name ("dmesg","ps")
   repeated string args    = 4;          // argv (no shell)
-  uint32 timeout_sec      = 5;          // agent may clamp tighter by policy
+  uint32 timeout_sec      = 5;
   uint64 max_output_bytes = 6;
+  string actor            = 7;          // User identity (from TokenReview)
+  string actor_role       = 8;          // Resolved role name
+  string policy_revision  = 9;          // Policy revision used for authorization
 }
 
 message LogReq {
@@ -61,6 +63,9 @@ message LogReq {
   uint32 max_duration_s   = 8;
   uint64 max_bytes        = 9;
   uint64 max_rate_bytes_per_sec = 10;   // rate limit for logs
+  string actor            = 11;         // User identity (from TokenReview)
+  string actor_role       = 12;         // Resolved role name
+  string policy_revision  = 13;         // Policy revision used for authorization
 }
 
 message CancelReq { string request_id = 1; }
@@ -68,27 +73,10 @@ message CancelReq { string request_id = 1; }
 // -------- Status (agent -> backend) --------
 message Status {
   string machine_id   = 1; // systemd machine-id (32 hex chars)
-  string policy_rev   = 2; // current policy revision ("" if none, "v0" if sealed)
-  string policy_state = 3; // "SEALED" | "SYNCING" | "UNSEALED" | "ERROR"
-  string health       = 4; // "READY" | "DEGRADED" | "STALE"
-  uint32 uptime_s     = 5;
-  uint32 audit_q      = 6; // local flight-recorder backlog
-  string note         = 7; // optional
-  string agent_version = 8; // reported in heartbeat
+  string health       = 2; // "READY" | "DEGRADED" | "STALE"
+  uint32 uptime_s     = 3;
+  uint32 audit_q      = 4; // local flight-recorder backlog
+  string note         = 5; // optional
+  string agent_version = 6; // reported in heartbeat
 }
 
-// -------- Policy distribution (backend pushes) --------
-message PolicyUpdate {
-  string revision                     = 1;
-  repeated string allow_commands      = 2;
-  repeated string allow_log_globs     = 3;
-  repeated string allow_journal_units = 4;
-
-  // Agent-enforced caps (agent may apply stricter local defaults)
-  uint32 max_exec_sec   = 5;
-  uint64 max_exec_bytes = 6;
-  uint64 max_log_bytes  = 7;
-
-  bool   deny_all       = 8;  // emergency re-seal
-  uint64 max_log_rate_bytes_per_sec = 9; // rate limiting for logs
-}

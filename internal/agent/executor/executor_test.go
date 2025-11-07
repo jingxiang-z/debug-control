@@ -9,33 +9,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jingxiang-z/debug-control/internal/agent/policy"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
 
 // TestExecutor_SuccessfulExecution tests basic command execution
 func TestExecutor_SuccessfulExecution(t *testing.T) {
-	// Setup
-	cache := policy.NewCache()
-	pol := &agentv1.PolicyUpdate{
-		Revision:      "test-v1",
-		AllowCommands: []string{"echo"},
-		MaxExecSec:    30,
-		MaxExecBytes:  1024 * 1024,
-	}
-	if err := cache.Update(pol); err != nil {
-		t.Fatalf("failed to update policy: %v", err)
-	}
-
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	executor := New(cache, logger)
+	executor := New(logger)
 
 	// Execute echo command
 	req := &agentv1.ExecReq{
-		RequestId: "test-req-1",
-		Command:   "echo",
-		Args:      []string{"hello", "world"},
+		RequestId:      "test-req-1",
+		Command:        "echo",
+		Args:           []string{"hello", "world"},
+		TimeoutSec:     30,
+		MaxOutputBytes: 1024 * 1024,
 	}
 
 	var chunks []*commonv1.ExecChunk
@@ -73,60 +62,18 @@ func TestExecutor_SuccessfulExecution(t *testing.T) {
 	}
 }
 
-// TestExecutor_CommandNotInPolicy tests policy denial
-func TestExecutor_CommandNotInPolicy(t *testing.T) {
-	cache := policy.NewCache()
-	pol := &agentv1.PolicyUpdate{
-		Revision:      "test-v1",
-		AllowCommands: []string{"echo"},
-		MaxExecSec:    30,
-		MaxExecBytes:  1024 * 1024,
-	}
-	if err := cache.Update(pol); err != nil {
-		t.Fatalf("failed to update policy: %v", err)
-	}
-
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-	executor := New(cache, logger)
-
-	// Try to execute command not in allow-list
-	req := &agentv1.ExecReq{
-		RequestId: "test-req-2",
-		Command:   "rm",
-		Args:      []string{"-rf", "/"},
-	}
-
-	chunkSender := func(chunk *commonv1.ExecChunk) {}
-
-	_, err := executor.Execute(context.Background(), req, chunkSender)
-
-	// Should be denied
-	if err == nil {
-		t.Errorf("expected error for command not in policy, got nil")
-	}
-}
-
 // TestExecutor_Timeout tests command timeout
 func TestExecutor_Timeout(t *testing.T) {
-	cache := policy.NewCache()
-	pol := &agentv1.PolicyUpdate{
-		Revision:      "test-v1",
-		AllowCommands: []string{"sleep"},
-		MaxExecSec:    1, // 1 second timeout
-		MaxExecBytes:  1024 * 1024,
-	}
-	if err := cache.Update(pol); err != nil {
-		t.Fatalf("failed to update policy: %v", err)
-	}
-
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	executor := New(cache, logger)
+	executor := New(logger)
 
 	// Execute sleep that exceeds timeout
 	req := &agentv1.ExecReq{
-		RequestId: "test-req-3",
-		Command:   "sleep",
-		Args:      []string{"10"}, // Sleep for 10 seconds
+		RequestId:      "test-req-3",
+		Command:        "sleep",
+		Args:           []string{"10"}, // Sleep for 10 seconds
+		TimeoutSec:     1,              // 1 second timeout
+		MaxOutputBytes: 1024 * 1024,
 	}
 
 	chunkSender := func(chunk *commonv1.ExecChunk) {}
@@ -155,26 +102,17 @@ func TestExecutor_Timeout(t *testing.T) {
 
 // TestExecutor_OutputTruncation tests byte limit enforcement
 func TestExecutor_OutputTruncation(t *testing.T) {
-	cache := policy.NewCache()
-	pol := &agentv1.PolicyUpdate{
-		Revision:      "test-v1",
-		AllowCommands: []string{"dd", "yes"},
-		MaxExecSec:    10,
-		MaxExecBytes:  1024, // Only 1KB allowed
-	}
-	if err := cache.Update(pol); err != nil {
-		t.Fatalf("failed to update policy: %v", err)
-	}
-
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-	executor := New(cache, logger)
+	executor := New(logger)
 
 	// Execute command that produces lots of output
 	// Use 'yes' which repeats 'y' indefinitely
 	req := &agentv1.ExecReq{
-		RequestId: "test-req-4",
-		Command:   "yes",
-		Args:      []string{},
+		RequestId:      "test-req-4",
+		Command:        "yes",
+		Args:           []string{},
+		TimeoutSec:     10,
+		MaxOutputBytes: 1024, // Only 1KB allowed
 	}
 
 	var totalBytes uint64
@@ -205,24 +143,15 @@ func TestExecutor_OutputTruncation(t *testing.T) {
 
 // TestExecutor_Cancellation tests context cancellation
 func TestExecutor_Cancellation(t *testing.T) {
-	cache := policy.NewCache()
-	pol := &agentv1.PolicyUpdate{
-		Revision:      "test-v1",
-		AllowCommands: []string{"sleep"},
-		MaxExecSec:    60,
-		MaxExecBytes:  1024 * 1024,
-	}
-	if err := cache.Update(pol); err != nil {
-		t.Fatalf("failed to update policy: %v", err)
-	}
-
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	executor := New(cache, logger)
+	executor := New(logger)
 
 	req := &agentv1.ExecReq{
-		RequestId: "test-req-5",
-		Command:   "sleep",
-		Args:      []string{"30"},
+		RequestId:      "test-req-5",
+		Command:        "sleep",
+		Args:           []string{"30"},
+		TimeoutSec:     60,
+		MaxOutputBytes: 1024 * 1024,
 	}
 
 	chunkSender := func(chunk *commonv1.ExecChunk) {}
@@ -257,25 +186,16 @@ func TestExecutor_Cancellation(t *testing.T) {
 
 // TestExecutor_ExitCode tests non-zero exit codes
 func TestExecutor_ExitCode(t *testing.T) {
-	cache := policy.NewCache()
-	pol := &agentv1.PolicyUpdate{
-		Revision:      "test-v1",
-		AllowCommands: []string{"sh"},
-		MaxExecSec:    30,
-		MaxExecBytes:  1024 * 1024,
-	}
-	if err := cache.Update(pol); err != nil {
-		t.Fatalf("failed to update policy: %v", err)
-	}
-
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-	executor := New(cache, logger)
+	executor := New(logger)
 
 	// Execute command that exits with code 42
 	req := &agentv1.ExecReq{
-		RequestId: "test-req-6",
-		Command:   "sh",
-		Args:      []string{"-c", "exit 42"},
+		RequestId:      "test-req-6",
+		Command:        "sh",
+		Args:           []string{"-c", "exit 42"},
+		TimeoutSec:     30,
+		MaxOutputBytes: 1024 * 1024,
 	}
 
 	chunkSender := func(chunk *commonv1.ExecChunk) {}
@@ -297,25 +217,16 @@ func TestExecutor_ExitCode(t *testing.T) {
 
 // TestExecutor_SHA256Checksum tests integrity checksums
 func TestExecutor_SHA256Checksum(t *testing.T) {
-	cache := policy.NewCache()
-	pol := &agentv1.PolicyUpdate{
-		Revision:      "test-v1",
-		AllowCommands: []string{"echo"},
-		MaxExecSec:    30,
-		MaxExecBytes:  1024 * 1024,
-	}
-	if err := cache.Update(pol); err != nil {
-		t.Fatalf("failed to update policy: %v", err)
-	}
-
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-	executor := New(cache, logger)
+	executor := New(logger)
 
 	// Execute echo with known output
 	req := &agentv1.ExecReq{
-		RequestId: "test-req-7",
-		Command:   "echo",
-		Args:      []string{"-n", "test checksum"}, // -n prevents extra newline
+		RequestId:      "test-req-7",
+		Command:        "echo",
+		Args:           []string{"-n", "test checksum"}, // -n prevents extra newline
+		TimeoutSec:     30,
+		MaxOutputBytes: 1024 * 1024,
 	}
 
 	var output []byte
@@ -341,51 +252,18 @@ func TestExecutor_SHA256Checksum(t *testing.T) {
 	}
 }
 
-// TestExecutor_StalePolicy tests fail-closed behavior
-func TestExecutor_StalePolicy(t *testing.T) {
-	cache := policy.NewCache()
-	// Don't set any policy - cache will be empty/stale
-
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-	executor := New(cache, logger)
-
-	req := &agentv1.ExecReq{
-		RequestId: "test-req-8",
-		Command:   "echo",
-		Args:      []string{"test"},
-	}
-
-	chunkSender := func(chunk *commonv1.ExecChunk) {}
-
-	_, err := executor.Execute(context.Background(), req, chunkSender)
-
-	// Should fail due to no policy
-	if err == nil {
-		t.Errorf("expected error for stale/missing policy, got nil")
-	}
-}
-
 // TestExecutor_StderrCapture tests stderr streaming
 func TestExecutor_StderrCapture(t *testing.T) {
-	cache := policy.NewCache()
-	pol := &agentv1.PolicyUpdate{
-		Revision:      "test-v1",
-		AllowCommands: []string{"sh"},
-		MaxExecSec:    30,
-		MaxExecBytes:  1024 * 1024,
-	}
-	if err := cache.Update(pol); err != nil {
-		t.Fatalf("failed to update policy: %v", err)
-	}
-
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-	executor := New(cache, logger)
+	executor := New(logger)
 
 	// Execute command that writes to stderr
 	req := &agentv1.ExecReq{
-		RequestId: "test-req-9",
-		Command:   "sh",
-		Args:      []string{"-c", "echo error >&2"},
+		RequestId:      "test-req-9",
+		Command:        "sh",
+		Args:           []string{"-c", "echo error >&2"},
+		TimeoutSec:     30,
+		MaxOutputBytes: 1024 * 1024,
 	}
 
 	var stderrChunks []*commonv1.ExecChunk
@@ -417,26 +295,17 @@ func TestExecutor_StderrCapture(t *testing.T) {
 // TestExecutor_GracefulCancellation tests that cancellation sends SIGTERM first
 // and marks result as "canceled_graceful" when process responds to SIGTERM
 func TestExecutor_GracefulCancellation(t *testing.T) {
-	cache := policy.NewCache()
-	pol := &agentv1.PolicyUpdate{
-		Revision:      "test-v1",
-		AllowCommands: []string{"sleep", "sh"},
-		MaxExecSec:    60,
-		MaxExecBytes:  1024 * 1024,
-	}
-	if err := cache.Update(pol); err != nil {
-		t.Fatalf("failed to update policy: %v", err)
-	}
-
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	executor := New(cache, logger)
+	executor := New(logger)
 
 	// Use a script that handles SIGTERM gracefully
 	// Sleep command will exit immediately on SIGTERM
 	req := &agentv1.ExecReq{
-		RequestId: "test-graceful-cancel",
-		Command:   "sleep",
-		Args:      []string{"60"},
+		RequestId:      "test-graceful-cancel",
+		Command:        "sleep",
+		Args:           []string{"60"},
+		TimeoutSec:     60,
+		MaxOutputBytes: 1024 * 1024,
 	}
 
 	chunkSender := func(chunk *commonv1.ExecChunk) {}
@@ -480,26 +349,17 @@ func TestExecutor_GracefulCancellation(t *testing.T) {
 // TestExecutor_ForcedCancellation tests that cancellation sends SIGKILL after 5 seconds
 // if process doesn't respond to SIGTERM
 func TestExecutor_ForcedCancellation(t *testing.T) {
-	cache := policy.NewCache()
-	pol := &agentv1.PolicyUpdate{
-		Revision:      "test-v1",
-		AllowCommands: []string{"sh"},
-		MaxExecSec:    60,
-		MaxExecBytes:  1024 * 1024,
-	}
-	if err := cache.Update(pol); err != nil {
-		t.Fatalf("failed to update policy: %v", err)
-	}
-
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	executor := New(cache, logger)
+	executor := New(logger)
 
 	// Use a script that ignores SIGTERM
 	// trap '' TERM makes the shell ignore SIGTERM
 	req := &agentv1.ExecReq{
-		RequestId: "test-forced-cancel",
-		Command:   "sh",
-		Args:      []string{"-c", "trap '' TERM; sleep 60"},
+		RequestId:      "test-forced-cancel",
+		Command:        "sh",
+		Args:           []string{"-c", "trap '' TERM; sleep 60"},
+		TimeoutSec:     60,
+		MaxOutputBytes: 1024 * 1024,
 	}
 
 	chunkSender := func(chunk *commonv1.ExecChunk) {}
@@ -541,24 +401,15 @@ func TestExecutor_ForcedCancellation(t *testing.T) {
 
 // TestExecutor_ImmediateCancellation tests cancellation before command starts
 func TestExecutor_ImmediateCancellation(t *testing.T) {
-	cache := policy.NewCache()
-	pol := &agentv1.PolicyUpdate{
-		Revision:      "test-v1",
-		AllowCommands: []string{"sleep"},
-		MaxExecSec:    60,
-		MaxExecBytes:  1024 * 1024,
-	}
-	if err := cache.Update(pol); err != nil {
-		t.Fatalf("failed to update policy: %v", err)
-	}
-
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	executor := New(cache, logger)
+	executor := New(logger)
 
 	req := &agentv1.ExecReq{
-		RequestId: "test-immediate-cancel",
-		Command:   "sleep",
-		Args:      []string{"60"},
+		RequestId:      "test-immediate-cancel",
+		Command:        "sleep",
+		Args:           []string{"60"},
+		TimeoutSec:     60,
+		MaxOutputBytes: 1024 * 1024,
 	}
 
 	chunkSender := func(chunk *commonv1.ExecChunk) {}

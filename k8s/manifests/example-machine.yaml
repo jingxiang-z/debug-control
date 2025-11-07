@@ -7,10 +7,11 @@ metadata:
     region: us-west
     role: webserver
 spec:
+  policyRef:
+    name: default-policy
   bootstrapTokenRef: "bootstrap-token-xyz"
 status:
   phase: Ready
-  policyRevision: "v1"
   agentVersion: "0.1.0"
   uptime: 86400
   auditQueueDepth: 0

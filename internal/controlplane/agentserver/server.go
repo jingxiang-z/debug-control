@@ -8,7 +8,6 @@ import (
 
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	"google.golang.org/grpc/peer"
-	"google.golang.org/protobuf/proto"
 )
 
 // Constants for configuration
@@ -25,10 +24,6 @@ const (
 
 // Config configures the DebugControl gRPC server.
 type Config struct {
-	// DefaultPolicy is the policy pushed to agents when they connect or have stale revisions.
-	// If unset, a conservative deny-all policy is used.
-	DefaultPolicy *agentv1.PolicyUpdate
-
 	// Logger provides structured logs for server events. If nil, slog.Default() is used.
 	Logger *slog.Logger
 }
@@ -37,8 +32,7 @@ type Config struct {
 type Server struct {
 	agentv1.UnimplementedDebugControlServiceServer
 
-	logger        *slog.Logger
-	defaultPolicy *agentv1.PolicyUpdate
+	logger *slog.Logger
 
 	mu     sync.RWMutex
 	agents map[string]*agentConnection
@@ -65,38 +59,10 @@ func New(cfg Config) *Server {
 		logger = slog.Default()
 	}
 
-	policy := cfg.DefaultPolicy
-	if policy == nil {
-		// A conservative default that keeps the system sealed until a policy controller
-		// pushes an explicit update.
-		policy = &agentv1.PolicyUpdate{
-			Revision:     "bootstrap-deny-all",
-			DenyAll:      true,
-			MaxExecSec:   0,
-			MaxExecBytes: 0,
-			MaxLogBytes:  0,
-		}
-	}
-
 	return &Server{
-		logger:        logger.With("component", "agentserver"),
-		defaultPolicy: clonePolicyUpdate(policy),
-		agents:        make(map[string]*agentConnection),
+		logger: logger.With("component", "agentserver"),
+		agents: make(map[string]*agentConnection),
 	}
-}
-
-// cloneStatus creates a deep copy of a status message.
-func cloneStatus(in *agentv1.Status) *agentv1.Status {
-	if in == nil {
-		return nil
-	}
-
-	cloned := proto.Clone(in)
-	statusMsg, ok := cloned.(*agentv1.Status)
-	if !ok {
-		return nil
-	}
-	return statusMsg
 }
 
 // peerAddress extracts the peer address from a context.

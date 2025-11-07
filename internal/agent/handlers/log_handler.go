@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/jingxiang-z/debug-control/internal/agent/logs"
-	"github.com/jingxiang-z/debug-control/internal/agent/policy"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
@@ -29,10 +28,10 @@ type logContext struct {
 }
 
 // NewLogHandler creates a new log request handler.
-func NewLogHandler(sendCh chan *agentv1.LinkMsg, policyCache *policy.Cache, logger *slog.Logger) *LogHandler {
+func NewLogHandler(sendCh chan *agentv1.LinkMsg, logger *slog.Logger) *LogHandler {
 	return &LogHandler{
-		fileTailer:    logs.NewFileTailer(policyCache, logger),
-		journalTailer: logs.NewJournalTailer(policyCache, logger),
+		fileTailer:    logs.NewFileTailer(logger),
+		journalTailer: logs.NewJournalTailer(logger),
 		sendCh:        sendCh,
 		logger:        logger.With("handler", "log"),
 		activeLogs:    make(map[string]*logContext),

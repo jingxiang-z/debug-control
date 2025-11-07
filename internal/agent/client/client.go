@@ -9,7 +9,6 @@ import (
 
 	"github.com/jingxiang-z/debug-control/internal/agent/audit"
 	"github.com/jingxiang-z/debug-control/internal/agent/handlers"
-	"github.com/jingxiang-z/debug-control/internal/agent/policy"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -69,9 +68,6 @@ type Client struct {
 	// Communication channels
 	sendCh chan *agentv1.LinkMsg
 
-	// Policy management
-	policyCache *policy.Cache
-
 	// Audit log management
 	auditQueue    *audit.Queue
 	auditUploader *audit.Uploader
@@ -86,7 +82,6 @@ type Client struct {
 	connected         bool
 	connectionState   string // CONNECTED, DISCONNECTED, RECONNECTING
 	startTime         time.Time
-	lastPolicy        string // Current policy revision
 	reconnectAttempts int    // Current consecutive reconnect attempts
 
 	// Lifecycle
@@ -136,7 +131,6 @@ func New(config Config) (*Client, error) {
 	c := &Client{
 		config:          config,
 		logger:          logger.With("component", "agent-client", "machine", config.MachineID),
-		policyCache:     policy.NewCache(),
 		sendCh:          make(chan *agentv1.LinkMsg, sendChannelBufferSize),
 		startTime:       time.Now(),
 		connectionState: "DISCONNECTED",
@@ -168,9 +162,9 @@ func New(config Config) (*Client, error) {
 	}
 	c.auditUploader = auditUploader
 
-	// Initialize handlers with audit queue
-	c.execHandler = handlers.NewExecHandler(c.sendCh, c.policyCache, logger)
-	c.logHandler = handlers.NewLogHandler(c.sendCh, c.policyCache, logger)
+	// Initialize handlers
+	c.execHandler = handlers.NewExecHandler(c.sendCh, logger)
+	c.logHandler = handlers.NewLogHandler(c.sendCh, logger)
 	c.cancelHandler = handlers.NewCancelHandler(c.execHandler, c.logHandler, logger)
 
 	return c, nil

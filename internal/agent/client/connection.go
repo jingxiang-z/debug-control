@@ -106,7 +106,7 @@ func (c *Client) runReceiveLoop(ctx context.Context, errCh chan error) {
 	}
 }
 
-// handleIncomingMessage routes incoming messages to the appropriate handler.
+// handleIncomingMessage processes messages received from the control plane.
 func (c *Client) handleIncomingMessage(msg *agentv1.LinkMsg) error {
 	switch {
 	case msg.GetExecReq() != nil:
@@ -118,35 +118,10 @@ func (c *Client) handleIncomingMessage(msg *agentv1.LinkMsg) error {
 	case msg.GetCancelReq() != nil:
 		return c.cancelHandler.HandleCancelReq(msg.GetCancelReq())
 
-	case msg.GetPolicyUpdate() != nil:
-		return c.handlePolicyUpdate(msg.GetPolicyUpdate())
-
 	default:
 		c.logger.Warn("received unhandled message type")
 		return nil
 	}
-}
-
-// handlePolicyUpdate processes policy updates pushed from the control plane.
-func (c *Client) handlePolicyUpdate(policy *agentv1.PolicyUpdate) error {
-	c.logger.Info("received policy update", "revision", policy.GetRevision())
-
-	if err := c.policyCache.Update(policy); err != nil {
-		c.logger.Error("failed to update policy cache", "err", err)
-		return err
-	}
-
-	c.mu.Lock()
-	c.lastPolicy = policy.GetRevision()
-	c.mu.Unlock()
-
-	c.logger.Info("policy updated",
-		"revision", policy.GetRevision(),
-		"deny_all", policy.GetDenyAll(),
-		"allow_commands", len(policy.GetAllowCommands()),
-	)
-
-	return nil
 }
 
 // sendMessage queues a message to be sent to the control plane.

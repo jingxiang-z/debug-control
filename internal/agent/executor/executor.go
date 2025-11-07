@@ -10,22 +10,19 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jingxiang-z/debug-control/internal/agent/policy"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
 
-// Executor executes allow-listed commands.
+// Executor executes commands pre-authorized by the control plane.
 type Executor struct {
-	logger      *slog.Logger
-	policyCache *policy.Cache
+	logger *slog.Logger
 }
 
 // New creates a new Executor.
-func New(policyCache *policy.Cache, logger *slog.Logger) *Executor {
+func New(logger *slog.Logger) *Executor {
 	return &Executor{
-		logger:      logger,
-		policyCache: policyCache,
+		logger: logger,
 	}
 }
 
@@ -60,22 +57,28 @@ func (e *Executor) Execute(
 		StartUnixMs: startUnixMs,
 	}
 
-	// Get policy from cache
-	pol, err := e.policyCache.Get()
-	if err != nil {
-		e.logger.Error("policy unavailable", "request_id", req.GetRequestId(), "err", err)
-		return nil, fmt.Errorf("policy check failed: %w", err)
+	// Basic validation
+	if req.GetCommand() == "" {
+		return nil, fmt.Errorf("command cannot be empty")
 	}
 
-	// Validate command against policy
-	resolvedPath, err := policy.ValidateCommand(pol, req.GetCommand())
+	if req.GetTimeoutSec() == 0 {
+		return nil, fmt.Errorf("timeout must be positive")
+	}
+
+	if req.GetMaxOutputBytes() == 0 {
+		return nil, fmt.Errorf("max output bytes must be positive")
+	}
+
+	// Resolve command path using PATH lookup
+	resolvedPath, err := exec.LookPath(req.GetCommand())
 	if err != nil {
-		e.logger.Warn("command denied by policy",
+		e.logger.Warn("command not found in PATH",
 			"request_id", req.GetRequestId(),
 			"command", req.GetCommand(),
 			"err", err,
 		)
-		return nil, fmt.Errorf("command denied: %w", err)
+		return nil, fmt.Errorf("command %q not found in PATH: %w", req.GetCommand(), err)
 	}
 
 	result.ResolvedPath = resolvedPath
@@ -84,22 +87,13 @@ func (e *Executor) Execute(
 		"command", req.GetCommand(),
 		"args", req.GetArgs(),
 		"resolved_path", resolvedPath,
+		"actor", req.GetActor(),
+		"role", req.GetActorRole(),
 	)
 
-	// Apply timeout from policy (use the smaller of request timeout and policy limit)
-	timeout := time.Duration(pol.GetMaxExecSec()) * time.Second
-	if req.GetTimeoutSec() > 0 {
-		reqTimeout := time.Duration(req.GetTimeoutSec()) * time.Second
-		if reqTimeout < timeout {
-			timeout = reqTimeout
-		}
-	}
-
-	// Apply output byte limit from policy
-	maxOutputBytes := pol.GetMaxExecBytes()
-	if req.GetMaxOutputBytes() > 0 && (maxOutputBytes == 0 || req.GetMaxOutputBytes() < maxOutputBytes) {
-		maxOutputBytes = req.GetMaxOutputBytes()
-	}
+	// Use timeout and output limits from request
+	timeout := time.Duration(req.GetTimeoutSec()) * time.Second
+	maxOutputBytes := req.GetMaxOutputBytes()
 
 	// Create command with timeout context
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -136,20 +130,39 @@ func (e *Executor) Execute(
 	var killWasForced bool
 	var killMu sync.Mutex
 
-	// Monitor for cancellation and implement graceful shutdown
+	// Monitor for cancellation/timeout and implement graceful shutdown
 	cancelDone := make(chan struct{})
 	cancelComplete := make(chan struct{}) // Signals when cancel goroutine has finished
 	go func() {
 		defer close(cancelComplete) // Signal completion when goroutine exits
 
-		<-execCtx.Done()
+		select {
+		case <-execCtx.Done():
+			// Context was canceled or timed out
+		case <-cancelDone:
+			// Process completed normally before cancellation
+			return
+		}
 
-		// Check if this is a cancellation (not timeout)
-		if execCtx.Err() != context.DeadlineExceeded {
-			killMu.Lock()
-			cancelTime = time.Now()
-			killMu.Unlock()
+		killMu.Lock()
+		cancelTime = time.Now()
+		killMu.Unlock()
 
+		// Check if this is a timeout or cancellation
+		if execCtx.Err() == context.DeadlineExceeded {
+			// Timeout - kill immediately with SIGKILL
+			e.logger.Info("timeout expired, sending SIGKILL",
+				"request_id", req.GetRequestId(),
+				"pid", cmd.Process.Pid,
+				"timeout", timeout,
+			)
+
+			pgid := cmd.Process.Pid
+			if err := syscall.Kill(-pgid, syscall.SIGKILL); err != nil {
+				e.logger.Error("failed to send SIGKILL on timeout", "request_id", req.GetRequestId(), "err", err)
+			}
+		} else {
+			// Cancellation - try graceful shutdown first
 			e.logger.Info("cancellation requested, sending SIGTERM",
 				"request_id", req.GetRequestId(),
 				"pid", cmd.Process.Pid,

@@ -69,10 +69,10 @@ func (s *Server) AgentsSnapshot() []AgentInfo {
 		snapshot = append(snapshot, AgentInfo{
 			Machine:      conn.machine,
 			PeerAddress:  conn.peerAddress,
-			ConnectedAt:  conn.connectedAt,
-			LastStatusAt: conn.lastStatusAt,
-			LastStatus:   cloneStatus(conn.lastStatus),
-		})
+		ConnectedAt:  conn.connectedAt,
+		LastStatusAt: conn.lastStatusAt,
+		LastStatus:   conn.lastStatus,
+	})
 	}
 
 	return snapshot
@@ -135,7 +135,7 @@ func (s *Server) updateConnectionStatus(machineID string, statusMsg *agentv1.Sta
 		return
 	}
 
-	conn.lastStatus = cloneStatus(statusMsg)
+	conn.lastStatus = statusMsg
 	conn.lastStatusAt = time.Now()
 }
 

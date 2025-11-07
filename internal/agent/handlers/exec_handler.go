@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jingxiang-z/debug-control/internal/agent/executor"
-	"github.com/jingxiang-z/debug-control/internal/agent/policy"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
@@ -30,9 +29,9 @@ type execContext struct {
 }
 
 // NewExecHandler creates a new execution request handler.
-func NewExecHandler(sendCh chan *agentv1.LinkMsg, policyCache *policy.Cache, logger *slog.Logger) *ExecHandler {
+func NewExecHandler(sendCh chan *agentv1.LinkMsg, logger *slog.Logger) *ExecHandler {
 	return &ExecHandler{
-		executor:    executor.New(policyCache, logger),
+		executor:    executor.New(logger),
 		sendCh:      sendCh,
 		logger:      logger.With("handler", "exec"),
 		activeExecs: make(map[string]*execContext),
@@ -122,7 +121,7 @@ func (h *ExecHandler) executeCommand(ctx context.Context, req *agentv1.ExecReq) 
 		// Execution completed (may have failed, but was attempted)
 		trailer.ExitCode = result.ExitCode
 		trailer.Note = result.Note
-		trailer.PolicyRev = h.getPolicyRevision()
+		trailer.PolicyRev = ""
 		trailer.ResolvedPath = result.ResolvedPath
 		trailer.BytesStdout = result.BytesStdout
 		trailer.BytesStderr = result.BytesStderr
@@ -166,12 +165,6 @@ func (h *ExecHandler) sendNack(requestID string, reason string) error {
 	return h.sendAck(requestID, false, reason)
 }
 
-// getPolicyRevision returns the current policy revision from cache.
-func (h *ExecHandler) getPolicyRevision() string {
-	// We don't have direct access to policyCache from handler, so return empty for now
-	// The executor already validated policy before running
-	return ""
-}
 
 // cleanupExec removes an execution from the active tracking map.
 func (h *ExecHandler) cleanupExec(requestID string) {

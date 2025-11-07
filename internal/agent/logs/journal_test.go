@@ -3,12 +3,10 @@ package logs
 import (
 	"context"
 	"log/slog"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/coreos/go-systemd/v22/sdjournal"
-	"github.com/jingxiang-z/debug-control/internal/agent/policy"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
@@ -25,53 +23,6 @@ func checkJournaldAvailable(t *testing.T) {
 	j.Close()
 }
 
-// setupJournalTailerTest creates a JournalTailer with test policy
-func setupJournalTailerTest(t *testing.T, allowedUnits []string) (*JournalTailer, *policy.Cache) {
-	t.Helper()
-
-	cache := policy.NewCache()
-
-	// Set test policy
-	testPolicy := &agentv1.PolicyUpdate{
-		Revision:          "test-rev-1",
-		AllowLogGlobs:     []string{}, // Not used for journal
-		AllowJournalUnits: allowedUnits,
-	}
-	cache.Update(testPolicy)
-
-	return NewJournalTailer(cache, slog.Default()), cache
-}
-
-// TestJournalTailer_PolicyDenied tests that requests are denied when unit doesn't match policy
-func TestJournalTailer_PolicyDenied(t *testing.T) {
-	checkJournaldAvailable(t)
-
-	tailer, _ := setupJournalTailerTest(t, []string{"sshd.service"})
-
-	req := &agentv1.LogReq{
-		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_JournalUnit{JournalUnit: "nginx.service"}, // Not allowed
-	}
-
-	chunkSender := func(chunk *commonv1.LogChunk) {
-		t.Error("chunkSender should not be called for denied request")
-	}
-
-	result, err := tailer.TailJournal(context.Background(), req, chunkSender)
-
-	if err == nil {
-		t.Fatal("expected error for policy denied")
-	}
-
-	if !strings.Contains(err.Error(), "policy denied") {
-		t.Errorf("expected policy denied error, got: %v", err)
-	}
-
-	if result.EndedReason != "denied" {
-		t.Errorf("expected ended_reason=denied, got %s", result.EndedReason)
-	}
-}
-
 // TestJournalTailer_BasicRead tests basic journal reading
 func TestJournalTailer_BasicRead(t *testing.T) {
 	checkJournaldAvailable(t)
@@ -80,14 +31,15 @@ func TestJournalTailer_BasicRead(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	// Use a common system unit that should have entries
-	tailer, _ := setupJournalTailerTest(t, []string{"systemd-journald.service"})
+	tailer := NewJournalTailer(slog.Default())
 
+	// Use a common system unit that should have entries
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"},
 		TailLines: 5, // Only read last 5 entries
+		MaxBytes:  1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*commonv1.LogChunk
 	chunkSender := func(chunk *commonv1.LogChunk) {
@@ -130,13 +82,13 @@ func TestJournalTailer_SizeLimit(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer, _ := setupJournalTailerTest(t, []string{"systemd-journald.service"})
+	tailer := NewJournalTailer(slog.Default())
 
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"},
 		MaxBytes:  100, // Very small limit
 	}
+	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*commonv1.LogChunk
 	chunkSender := func(chunk *commonv1.LogChunk) {
@@ -170,7 +122,7 @@ func TestJournalTailer_ContextCancellation(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer, _ := setupJournalTailerTest(t, []string{"systemd-journald.service"})
+	tailer := NewJournalTailer(slog.Default())
 
 	// Create context that's already cancelled
 	ctx, cancel := context.WithCancel(context.Background())
@@ -178,9 +130,10 @@ func TestJournalTailer_ContextCancellation(t *testing.T) {
 
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"},
 		Follow:    true, // Follow mode to test cancellation
+		MaxBytes:  1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	chunkSender := func(chunk *commonv1.LogChunk) {}
 
@@ -203,14 +156,15 @@ func TestJournalTailer_Timeout(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer, _ := setupJournalTailerTest(t, []string{"systemd-journald.service"})
+	tailer := NewJournalTailer(slog.Default())
 
 	req := &agentv1.LogReq{
 		RequestId:    "test-req-1",
-		Source:       &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"},
 		Follow:       true, // Follow mode so we don't hit EOF
 		MaxDurationS: 1,    // 1 second timeout
+		MaxBytes:     1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	chunkSender := func(chunk *commonv1.LogChunk) {}
 
@@ -240,13 +194,14 @@ func TestJournalTailer_TailLines(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer, _ := setupJournalTailerTest(t, []string{"systemd-journald.service"})
+	tailer := NewJournalTailer(slog.Default())
 
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"},
 		TailLines: 10,
+		MaxBytes:  1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*commonv1.LogChunk
 	chunkSender := func(chunk *commonv1.LogChunk) {
@@ -279,16 +234,17 @@ func TestJournalTailer_SinceTimestamp(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer, _ := setupJournalTailerTest(t, []string{"systemd-journald.service"})
+	tailer := NewJournalTailer(slog.Default())
 
 	// Get timestamp from 1 minute ago
 	since := time.Now().Add(-1 * time.Minute).UnixMilli()
 
 	req := &agentv1.LogReq{
 		RequestId:   "test-req-1",
-		Source:      &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"},
 		SinceUnixMs: since,
+		MaxBytes:    1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*commonv1.LogChunk
 	chunkSender := func(chunk *commonv1.LogChunk) {
@@ -316,14 +272,14 @@ func TestJournalTailer_EmptyUnit(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	// Allow the nonexistent unit
-	tailer, _ := setupJournalTailerTest(t, []string{"nonexistent-test-unit-12345.service"})
+	tailer := NewJournalTailer(slog.Default())
 
 	// Use a unit name that's unlikely to exist
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_JournalUnit{JournalUnit: "nonexistent-test-unit-12345.service"},
+		MaxBytes:  1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "nonexistent-test-unit-12345.service"}
 
 	var chunks []*commonv1.LogChunk
 	chunkSender := func(chunk *commonv1.LogChunk) {
@@ -357,13 +313,14 @@ func TestJournalTailer_SequenceNumbers(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer, _ := setupJournalTailerTest(t, []string{"systemd-journald.service"})
+	tailer := NewJournalTailer(slog.Default())
 
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"},
 		TailLines: 5,
+		MaxBytes:  1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*commonv1.LogChunk
 	chunkSender := func(chunk *commonv1.LogChunk) {
@@ -396,34 +353,6 @@ func TestJournalTailer_SequenceNumbers(t *testing.T) {
 		len(chunks), result.BytesSent)
 }
 
-// TestJournalTailer_PolicyCacheUnavailable tests handling when policy cache fails
-func TestJournalTailer_PolicyCacheUnavailable(t *testing.T) {
-	checkJournaldAvailable(t)
-
-	// Create cache with no policy
-	cache := policy.NewCache()
-	tailer := NewJournalTailer(cache, slog.Default())
-
-	req := &agentv1.LogReq{
-		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"},
-	}
-
-	chunkSender := func(chunk *commonv1.LogChunk) {
-		t.Error("chunkSender should not be called when policy unavailable")
-	}
-
-	result, err := tailer.TailJournal(context.Background(), req, chunkSender)
-
-	if err == nil {
-		t.Fatal("expected error when policy unavailable")
-	}
-
-	if result.EndedReason != "error" {
-		t.Errorf("expected ended_reason=error, got %s", result.EndedReason)
-	}
-}
-
 // TestJournalTailer_FollowMode tests that follow mode works (briefly)
 func TestJournalTailer_FollowMode(t *testing.T) {
 	checkJournaldAvailable(t)
@@ -432,7 +361,7 @@ func TestJournalTailer_FollowMode(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer, _ := setupJournalTailerTest(t, []string{"systemd-journald.service"})
+	tailer := NewJournalTailer(slog.Default())
 
 	// Use a short timeout to test follow mode without hanging
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
@@ -440,10 +369,11 @@ func TestJournalTailer_FollowMode(t *testing.T) {
 
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"},
 		Follow:    true,
 		TailLines: 5, // Start with last 5 entries
+		MaxBytes:  1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*commonv1.LogChunk
 	chunkSender := func(chunk *commonv1.LogChunk) {

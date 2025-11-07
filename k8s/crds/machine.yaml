@@ -23,6 +23,13 @@ spec:
             spec:
               type: object
               properties:
+                policyRef:
+                  type: object
+                  description: Reference to the Policy CR for this machine
+                  properties:
+                    name:
+                      type: string
+                      description: Name of Policy CR (uses cluster-wide default if empty)
                 bootstrapTokenRef:
                   type: string
                   description: Reference to the bootstrap token used for registration
@@ -37,9 +44,6 @@ spec:
                     - Degraded
                     - Offline
                   description: Current lifecycle state of the machine
-                policyRevision:
-                  type: string
-                  description: Policy revision currently enforced by the agent
                 lastHeartbeat:
                   type: string
                   format: date-time
@@ -77,9 +81,6 @@ spec:
         - name: Phase
           type: string
           jsonPath: .status.phase
-        - name: Policy
-          type: string
-          jsonPath: .status.policyRevision
         - name: Agent Version
           type: string
           jsonPath: .status.agentVersion

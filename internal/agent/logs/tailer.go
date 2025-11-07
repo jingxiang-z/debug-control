@@ -10,22 +10,19 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
-	"github.com/jingxiang-z/debug-control/internal/agent/policy"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
 
 // FileTailer streams log data from files.
 type FileTailer struct {
-	logger      *slog.Logger
-	policyCache *policy.Cache
+	logger *slog.Logger
 }
 
 // NewFileTailer creates a new file tailer.
-func NewFileTailer(policyCache *policy.Cache, logger *slog.Logger) *FileTailer {
+func NewFileTailer(logger *slog.Logger) *FileTailer {
 	return &FileTailer{
-		logger:      logger,
-		policyCache: policyCache,
+		logger: logger,
 	}
 }
 
@@ -56,43 +53,13 @@ func (t *FileTailer) TailFile(
 		"tail_lines", req.GetTailLines(),
 	)
 
-	// 1. Policy validation
-	currentPolicy, err := t.policyCache.Get()
-	if err != nil {
-		t.logger.Error("failed to get policy",
-			"request_id", req.GetRequestId(),
-			"err", err,
-		)
-		return &LogResult{
-			RequestID:   req.GetRequestId(),
-			PolicyRev:   t.policyCache.GetRevision(),
-			EndedReason: "error",
-			StartUnixMs: startTime.UnixMilli(),
-			EndUnixMs:   time.Now().UnixMilli(),
-		}, fmt.Errorf("failed to get policy: %w", err)
-	}
+	resolvedPath := filePath
 
-	resolvedPath, err := policy.ValidateLogPath(currentPolicy, filePath)
-	if err != nil {
-		t.logger.Warn("log path denied by policy",
-			"request_id", req.GetRequestId(),
-			"file_path", filePath,
-			"err", err,
-		)
-		return &LogResult{
-			RequestID:   req.GetRequestId(),
-			PolicyRev:   t.policyCache.GetRevision(),
-			EndedReason: "denied",
-			StartUnixMs: startTime.UnixMilli(),
-			EndUnixMs:   time.Now().UnixMilli(),
-		}, fmt.Errorf("policy denied: %w", err)
-	}
-
-	// 2. Create limiters
+	// 1. Create limiters
 	sizeLimiter := NewSizeLimiter(req.GetMaxBytes())
 	timeoutWatcher := NewTimeoutWatcher(req.GetMaxDurationS())
 
-	// 3. Open file
+	// 2. Open file
 	file, err := os.Open(resolvedPath)
 	if err != nil {
 		t.logger.Error("failed to open file",
@@ -102,7 +69,7 @@ func (t *FileTailer) TailFile(
 		)
 		return &LogResult{
 			RequestID:   req.GetRequestId(),
-			PolicyRev:   t.policyCache.GetRevision(),
+			PolicyRev:   "",
 			EndedReason: "error",
 			StartUnixMs: startTime.UnixMilli(),
 			EndUnixMs:   time.Now().UnixMilli(),
@@ -110,7 +77,7 @@ func (t *FileTailer) TailFile(
 	}
 	defer file.Close()
 
-	// 4. Handle tail_lines if specified
+	// 3. Handle tail_lines if specified
 	var seq uint64
 	endedReason := "eof"
 
@@ -124,7 +91,7 @@ func (t *FileTailer) TailFile(
 			)
 			return &LogResult{
 				RequestID:   req.GetRequestId(),
-				PolicyRev:   t.policyCache.GetRevision(),
+				PolicyRev:   "",
 				EndedReason: "error",
 				StartUnixMs: startTime.UnixMilli(),
 				EndUnixMs:   time.Now().UnixMilli(),
@@ -183,7 +150,7 @@ done:
 	// Build result
 	result := &LogResult{
 		RequestID:   req.GetRequestId(),
-		PolicyRev:   t.policyCache.GetRevision(),
+		PolicyRev:   "",
 		BytesSent:   sizeLimiter.BytesSent(),
 		Truncated:   sizeLimiter.Truncated(),
 		EndedReason: endedReason,

@@ -28,73 +28,116 @@ spec:
                 revision:
                   type: string
                   description: Semantic version or monotonic revision identifier
-                allowCommands:
+                roles:
                   type: array
+                  description: Array of role definitions
                   items:
-                    type: string
-                  description: List of allowed command names (e.g., ps, dmesg, netstat)
-                allowLogPaths:
-                  type: array
-                  items:
-                    type: string
-                  description: Glob patterns for allowed log file paths
-                allowJournalUnits:
-                  type: array
-                  items:
-                    type: string
-                  description: List of allowed journald units
-                limits:
-                  type: object
-                  properties:
-                    maxExecSec:
-                      type: integer
-                      format: int32
-                      description: Maximum command execution time in seconds
-                    maxExecBytes:
-                      type: integer
-                      format: int64
-                      description: Maximum command output size in bytes
-                    maxLogBytes:
-                      type: integer
-                      format: int64
-                      description: Maximum log retrieval size in bytes
-                    maxLogRateBytesPerSec:
-                      type: integer
-                      format: int64
-                      description: Maximum log streaming rate in bytes per second
-                denyAll:
-                  type: boolean
-                  description: Emergency seal flag to immediately deny all operations
-                  default: false
-                machineSelector:
-                  type: object
-                  description: Label selector to scope policy to specific machines
-                  properties:
-                    matchLabels:
-                      type: object
-                      additionalProperties:
+                    type: object
+                    required:
+                      - name
+                    properties:
+                      name:
                         type: string
-                    matchExpressions:
-                      type: array
-                      items:
+                        description: Unique role name
+                      description:
+                        type: string
+                        description: Human-readable role description
+                      commands:
                         type: object
+                        description: Command execution permissions
                         properties:
-                          key:
-                            type: string
-                          operator:
-                            type: string
-                          values:
+                          allow:
                             type: array
                             items:
                               type: string
+                            description: List of allowed command names (supports "*" for all)
+                          deny:
+                            type: array
+                            items:
+                              type: string
+                            description: List of denied command names (overrides allow)
+                      logs:
+                        type: object
+                        description: Log access permissions
+                        properties:
+                          allowPaths:
+                            type: array
+                            items:
+                              type: string
+                            description: Glob patterns for allowed log file paths
+                          allowJournalUnits:
+                            type: array
+                            items:
+                              type: string
+                            description: List of allowed journald units (supports "*" for all)
+                      limits:
+                        type: object
+                        description: Resource limits for this role
+                        properties:
+                          maxExecSec:
+                            type: integer
+                            format: int32
+                            description: Maximum command execution time in seconds
+                          maxExecBytes:
+                            type: integer
+                            format: int64
+                            description: Maximum command output size in bytes
+                          maxLogBytes:
+                            type: integer
+                            format: int64
+                            description: Maximum log retrieval size in bytes
+                          maxLogRateBytesPerSec:
+                            type: integer
+                            format: int64
+                            description: Maximum log streaming rate in bytes per second
+                roleBindings:
+                  type: array
+                  description: Identity-to-role mappings
+                  items:
+                    type: object
+                    required:
+                      - role
+                      - subjects
+                    properties:
+                      role:
+                        type: string
+                        description: Name of role to bind
+                      subjects:
+                        type: array
+                        description: Identities bound to this role
+                        items:
+                          type: object
+                          required:
+                            - kind
+                            - name
+                          properties:
+                            kind:
+                              type: string
+                              enum:
+                                - User
+                                - Group
+                              description: Type of subject
+                            name:
+                              type: string
+                              description: User or group name
+                defaultRole:
+                  type: string
+                  description: Default role for unmatched users (optional)
+                emergencyLockdown:
+                  type: boolean
+                  description: Emergency flag to deny all operations
+                  default: false
       additionalPrinterColumns:
         - name: Revision
           type: string
           jsonPath: .spec.revision
-        - name: Deny All
+        - name: Roles
+          type: integer
+          jsonPath: .spec.roles[*].name
+          priority: 1
+        - name: Emergency Lockdown
           type: boolean
-          jsonPath: .spec.denyAll
+          jsonPath: .spec.emergencyLockdown
         - name: Age
           type: date
           jsonPath: .metadata.creationTimestamp
-

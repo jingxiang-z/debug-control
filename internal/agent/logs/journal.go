@@ -7,22 +7,19 @@ import (
 	"time"
 
 	"github.com/coreos/go-systemd/v22/sdjournal"
-	"github.com/jingxiang-z/debug-control/internal/agent/policy"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
 
 // JournalTailer streams logs from journald.
 type JournalTailer struct {
-	logger      *slog.Logger
-	policyCache *policy.Cache
+	logger *slog.Logger
 }
 
 // NewJournalTailer creates a new journal tailer.
-func NewJournalTailer(policyCache *policy.Cache, logger *slog.Logger) *JournalTailer {
+func NewJournalTailer(logger *slog.Logger) *JournalTailer {
 	return &JournalTailer{
-		logger:      logger,
-		policyCache: policyCache,
+		logger: logger,
 	}
 }
 
@@ -42,38 +39,7 @@ func (j *JournalTailer) TailJournal(
 		"tail_lines", req.GetTailLines(),
 	)
 
-	// 1. Policy validation
-	currentPolicy, err := j.policyCache.Get()
-	if err != nil {
-		j.logger.Error("failed to get policy",
-			"request_id", req.GetRequestId(),
-			"err", err,
-		)
-		return &LogResult{
-			RequestID:   req.GetRequestId(),
-			PolicyRev:   j.policyCache.GetRevision(),
-			EndedReason: "error",
-			StartUnixMs: startTime.UnixMilli(),
-			EndUnixMs:   time.Now().UnixMilli(),
-		}, fmt.Errorf("failed to get policy: %w", err)
-	}
-
-	if err := policy.ValidateJournalUnit(currentPolicy, unit); err != nil {
-		j.logger.Warn("journal unit denied by policy",
-			"request_id", req.GetRequestId(),
-			"unit", unit,
-			"err", err,
-		)
-		return &LogResult{
-			RequestID:   req.GetRequestId(),
-			PolicyRev:   j.policyCache.GetRevision(),
-			EndedReason: "denied",
-			StartUnixMs: startTime.UnixMilli(),
-			EndUnixMs:   time.Now().UnixMilli(),
-		}, fmt.Errorf("policy denied: %w", err)
-	}
-
-	// 2. Open journal
+	// 1. Open journal
 	journal, err := sdjournal.NewJournal()
 	if err != nil {
 		j.logger.Error("failed to open journal",
@@ -82,7 +48,7 @@ func (j *JournalTailer) TailJournal(
 		)
 		return &LogResult{
 			RequestID:   req.GetRequestId(),
-			PolicyRev:   j.policyCache.GetRevision(),
+			PolicyRev:   "",
 			EndedReason: "error",
 			StartUnixMs: startTime.UnixMilli(),
 			EndUnixMs:   time.Now().UnixMilli(),
@@ -90,7 +56,7 @@ func (j *JournalTailer) TailJournal(
 	}
 	defer journal.Close()
 
-	// 3. Add match filter for the unit
+	// 2. Add match filter for the unit
 	// Try both system and user unit patterns
 	if err := journal.AddMatch("_SYSTEMD_UNIT=" + unit); err != nil {
 		j.logger.Error("failed to add unit match",
@@ -100,14 +66,14 @@ func (j *JournalTailer) TailJournal(
 		)
 		return &LogResult{
 			RequestID:   req.GetRequestId(),
-			PolicyRev:   j.policyCache.GetRevision(),
+			PolicyRev:   "",
 			EndedReason: "error",
 			StartUnixMs: startTime.UnixMilli(),
 			EndUnixMs:   time.Now().UnixMilli(),
 		}, fmt.Errorf("failed to add unit match: %w", err)
 	}
 
-	// 4. Position journal based on request parameters
+	// 3. Position journal based on request parameters
 	if err := j.seekJournal(journal, req); err != nil {
 		j.logger.Error("failed to seek journal",
 			"request_id", req.GetRequestId(),
@@ -115,18 +81,18 @@ func (j *JournalTailer) TailJournal(
 		)
 		return &LogResult{
 			RequestID:   req.GetRequestId(),
-			PolicyRev:   j.policyCache.GetRevision(),
+			PolicyRev:   "",
 			EndedReason: "error",
 			StartUnixMs: startTime.UnixMilli(),
 			EndUnixMs:   time.Now().UnixMilli(),
 		}, fmt.Errorf("failed to seek journal: %w", err)
 	}
 
-	// 5. Create limiters
+	// 4. Create limiters
 	sizeLimiter := NewSizeLimiter(req.GetMaxBytes())
 	timeoutWatcher := NewTimeoutWatcher(req.GetMaxDurationS())
 
-	// 6. Stream loop
+	// 5. Stream loop
 	var seq uint64
 	endedReason := "eof"
 	follow := req.GetFollow()
@@ -214,10 +180,10 @@ loop:
 		}
 	}
 
-	// 7. Build result
+	// 6. Build result
 	result := &LogResult{
 		RequestID:   req.GetRequestId(),
-		PolicyRev:   j.policyCache.GetRevision(),
+		PolicyRev:   "",
 		BytesSent:   sizeLimiter.BytesSent(),
 		Truncated:   sizeLimiter.Truncated(),
 		EndedReason: endedReason,

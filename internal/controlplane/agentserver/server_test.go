@@ -131,13 +131,11 @@ func TestBidirectionalMessaging(t *testing.T) {
 	}
 
 	// Send initial status to update heartbeat
-	// Use matching policy revision to avoid triggering policy push
 	statusMsg := &agentv1.LinkMsg{
 		Kind: &agentv1.LinkMsg_Status{
 			Status: &agentv1.Status{
 				MachineId: machineID,
 				Health:    "READY",
-				PolicyRev: "bootstrap-deny-all", // Matches server's default policy
 			},
 		},
 	}
@@ -487,7 +485,6 @@ func TestMachineIDMismatch(t *testing.T) {
 			Status: &agentv1.Status{
 				MachineId: "different1234567890abcdef12345678", // Different ID
 				Health:    "READY",
-				PolicyRev: "v1",
 			},
 		},
 	}
@@ -508,125 +505,6 @@ func TestMachineIDMismatch(t *testing.T) {
 		t.Error("expected status to be updated")
 	}
 
-	stream.close()
-	close(stream.recvCh)
-}
-
-// TestPolicyPushOnStaleRevision tests that policy is pushed when agent reports stale revision
-func TestPolicyPushOnStaleRevision(t *testing.T) {
-	defaultPolicy := &agentv1.PolicyUpdate{
-		Revision:      "test-v2",
-		AllowCommands: []string{"ps", "top"},
-		AllowLogGlobs: []string{"/var/log/*.log"},
-		MaxExecSec:    30,
-		MaxExecBytes:  1024000,
-		MaxLogBytes:   2048000,
-		DenyAll:       false,
-	}
-
-	srv := New(Config{DefaultPolicy: defaultPolicy})
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-
-	machineID := "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
-	stream := newMockStreamWithMetadata(ctx, machineID)
-
-	// Start the stream handler
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- srv.Stream(stream)
-	}()
-
-	// Wait for registration
-	time.Sleep(100 * time.Millisecond)
-
-	t.Run("pushes policy when agent has stale revision", func(t *testing.T) {
-		// Agent sends status with stale policy revision
-		statusMsg := &agentv1.LinkMsg{
-			Kind: &agentv1.LinkMsg_Status{
-				Status: &agentv1.Status{
-					MachineId:   machineID,
-					PolicyRev:   "v1", // Stale revision
-					Health:      "READY",
-					PolicyState: "UNSEALED",
-				},
-			},
-		}
-		stream.recvCh <- statusMsg
-
-		// Control plane should push policy update
-		select {
-		case msg := <-stream.sendCh:
-			policyUpdate := msg.GetPolicyUpdate()
-			if policyUpdate == nil {
-				t.Fatal("expected policy update to be pushed, got nil")
-			}
-			if policyUpdate.GetRevision() != "test-v2" {
-				t.Errorf("expected revision 'test-v2', got %q", policyUpdate.GetRevision())
-			}
-			if len(policyUpdate.GetAllowCommands()) != 2 {
-				t.Errorf("expected 2 allowed commands, got %d", len(policyUpdate.GetAllowCommands()))
-			}
-		case <-time.After(1 * time.Second):
-			t.Fatal("timeout waiting for policy push")
-		}
-	})
-
-	t.Run("does not push policy when agent has current revision", func(t *testing.T) {
-		// Agent sends status with current policy revision
-		statusMsg := &agentv1.LinkMsg{
-			Kind: &agentv1.LinkMsg_Status{
-				Status: &agentv1.Status{
-					MachineId:   machineID,
-					PolicyRev:   "test-v2", // Current revision
-					Health:      "READY",
-					PolicyState: "UNSEALED",
-				},
-			},
-		}
-		stream.recvCh <- statusMsg
-
-		// Should NOT push policy update
-		select {
-		case msg := <-stream.sendCh:
-			if msg.GetPolicyUpdate() != nil {
-				t.Error("expected no policy push for current revision")
-			}
-		case <-time.After(200 * time.Millisecond):
-			// Expected - no policy push
-		}
-	})
-
-	t.Run("pushes policy when agent has empty revision", func(t *testing.T) {
-		// Agent sends status with empty policy revision (first connect)
-		statusMsg := &agentv1.LinkMsg{
-			Kind: &agentv1.LinkMsg_Status{
-				Status: &agentv1.Status{
-					MachineId:   machineID,
-					PolicyRev:   "", // Empty revision
-					Health:      "READY",
-					PolicyState: "SEALED",
-				},
-			},
-		}
-		stream.recvCh <- statusMsg
-
-		// Control plane should push policy update
-		select {
-		case msg := <-stream.sendCh:
-			policyUpdate := msg.GetPolicyUpdate()
-			if policyUpdate == nil {
-				t.Fatal("expected policy update to be pushed for empty revision, got nil")
-			}
-			if policyUpdate.GetRevision() != "test-v2" {
-				t.Errorf("expected revision 'test-v2', got %q", policyUpdate.GetRevision())
-			}
-		case <-time.After(1 * time.Second):
-			t.Fatal("timeout waiting for policy push")
-		}
-	})
-
-	// Close stream
 	stream.close()
 	close(stream.recvCh)
 }
@@ -817,7 +695,6 @@ func TestMessageHandlers(t *testing.T) {
 					RequestId:       "req-exec-1",
 					ExitCode:        0,
 					Note:            "completed",
-					PolicyRev:       "v1",
 					ResolvedPath:    "/usr/bin/ps",
 					BytesStdout:     1024,
 					BytesStderr:     0,
@@ -849,7 +726,6 @@ func TestMessageHandlers(t *testing.T) {
 			Kind: &agentv1.LinkMsg_LogTrailer{
 				LogTrailer: &commonv1.LogTrailer{
 					RequestId:   "req-log-1",
-					PolicyRev:   "v1",
 					BytesSent:   2048,
 					Truncated:   false,
 					EndedReason: "eof",
@@ -907,12 +783,10 @@ func TestUpdateConnectionStatus(t *testing.T) {
 	status1 := &agentv1.LinkMsg{
 		Kind: &agentv1.LinkMsg_Status{
 			Status: &agentv1.Status{
-				MachineId:   machineID,
-				PolicyRev:   "v1",
-				PolicyState: "UNSEALED",
-				Health:      "READY",
-				UptimeS:     100,
-				AuditQ:      0,
+				MachineId: machineID,
+				Health:    "READY",
+				UptimeS:   100,
+				AuditQ:    0,
 			},
 		},
 	}
@@ -938,12 +812,10 @@ func TestUpdateConnectionStatus(t *testing.T) {
 	status2 := &agentv1.LinkMsg{
 		Kind: &agentv1.LinkMsg_Status{
 			Status: &agentv1.Status{
-				MachineId:   machineID,
-				PolicyRev:   "v2",
-				PolicyState: "UNSEALED",
-				Health:      "DEGRADED",
-				UptimeS:     200,
-				AuditQ:      5,
+				MachineId: machineID,
+				Health:    "DEGRADED",
+				UptimeS:   200,
+				AuditQ:    5,
 			},
 		},
 	}
@@ -954,9 +826,6 @@ func TestUpdateConnectionStatus(t *testing.T) {
 	agents = srv.AgentsSnapshot()
 	if agents[0].LastStatus.GetHealth() != "DEGRADED" {
 		t.Errorf("expected health 'DEGRADED', got %q", agents[0].LastStatus.GetHealth())
-	}
-	if agents[0].LastStatus.GetPolicyRev() != "v2" {
-		t.Errorf("expected policy rev 'v2', got %q", agents[0].LastStatus.GetPolicyRev())
 	}
 	if agents[0].LastStatus.GetUptimeS() != 200 {
 		t.Errorf("expected uptime 200, got %d", agents[0].LastStatus.GetUptimeS())

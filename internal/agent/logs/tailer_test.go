@@ -9,33 +9,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jingxiang-z/debug-control/internal/agent/policy"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
 
-// setupFileTailerTest creates a temporary file and policy cache for testing
-func setupFileTailerTest(t *testing.T, allowGlobs []string, tmpDir string) (*FileTailer, *policy.Cache) {
-	// Create policy cache
-	cache := policy.NewCache()
-	pol := &agentv1.PolicyUpdate{
-		Revision:      "test-v1",
-		AllowLogGlobs: allowGlobs,
-	}
-	if err := cache.Update(pol); err != nil {
-		t.Fatalf("failed to update policy: %v", err)
-	}
-
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-	tailer := NewFileTailer(cache, logger)
-
-	return tailer, cache
-}
-
 // TestFileTailer_BasicRead tests reading an entire file
 func TestFileTailer_BasicRead(t *testing.T) {
 	tmpDir := t.TempDir()
-	tailer, _ := setupFileTailerTest(t, []string{filepath.Join(tmpDir, "*")}, tmpDir)
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
 
 	// Create test file
 	testFile := filepath.Join(tmpDir, "test.log")
@@ -47,9 +30,10 @@ func TestFileTailer_BasicRead(t *testing.T) {
 	// Create request
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_FilePath{FilePath: testFile},
 		Follow:    false,
+		MaxBytes:  1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
 
 	// Collect chunks
 	var chunks []*commonv1.LogChunk
@@ -84,48 +68,19 @@ func TestFileTailer_BasicRead(t *testing.T) {
 	}
 }
 
-// TestFileTailer_PolicyDenied tests that policy denial works
-func TestFileTailer_PolicyDenied(t *testing.T) {
-	tmpDir := t.TempDir()
-	tailer, _ := setupFileTailerTest(t, []string{"/var/log/*"}, tmpDir) // Only allow /var/log
-
-	// Create test file in tmpDir (not allowed)
-	testFile := filepath.Join(tmpDir, "test.log")
-	if err := os.WriteFile(testFile, []byte("test\n"), 0644); err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
-
-	req := &agentv1.LogReq{
-		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_FilePath{FilePath: testFile},
-	}
-
-	chunkSender := func(chunk *commonv1.LogChunk) {
-		t.Error("should not send any chunks for denied file")
-	}
-
-	result, err := tailer.TailFile(context.Background(), req, chunkSender)
-
-	// Should return error
-	if err == nil {
-		t.Fatal("expected error for policy denied file")
-	}
-
-	if result.EndedReason != "denied" {
-		t.Errorf("expected ended_reason 'denied', got %q", result.EndedReason)
-	}
-}
-
 // TestFileTailer_FileNotFound tests handling of non-existent files
 func TestFileTailer_FileNotFound(t *testing.T) {
 	tmpDir := t.TempDir()
-	tailer, _ := setupFileTailerTest(t, []string{filepath.Join(tmpDir, "*")}, tmpDir)
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
 
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_FilePath{FilePath: filepath.Join(tmpDir, "nonexistent.log")},
 		Follow:    false,
+		MaxBytes:  1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_FilePath{FilePath: filepath.Join(tmpDir, "nonexistent.log")}
 
 	chunkSender := func(chunk *commonv1.LogChunk) {
 		t.Error("should not send chunks for non-existent file")
@@ -146,7 +101,9 @@ func TestFileTailer_FileNotFound(t *testing.T) {
 // TestFileTailer_SizeLimit tests max_bytes enforcement
 func TestFileTailer_SizeLimit(t *testing.T) {
 	tmpDir := t.TempDir()
-	tailer, _ := setupFileTailerTest(t, []string{filepath.Join(tmpDir, "*")}, tmpDir)
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
 
 	// Create file with more data than the limit
 	testFile := filepath.Join(tmpDir, "test.log")
@@ -157,9 +114,9 @@ func TestFileTailer_SizeLimit(t *testing.T) {
 
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_FilePath{FilePath: testFile},
 		MaxBytes:  500, // Limit to 500 bytes
 	}
+	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
 
 	var chunks []*commonv1.LogChunk
 	chunkSender := func(chunk *commonv1.LogChunk) {
@@ -194,7 +151,9 @@ func TestFileTailer_SizeLimit(t *testing.T) {
 // TestFileTailer_ContextCancellation tests that cancellation stops streaming
 func TestFileTailer_ContextCancellation(t *testing.T) {
 	tmpDir := t.TempDir()
-	tailer, _ := setupFileTailerTest(t, []string{filepath.Join(tmpDir, "*")}, tmpDir)
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
 
 	// Create large file
 	testFile := filepath.Join(tmpDir, "test.log")
@@ -208,9 +167,10 @@ func TestFileTailer_ContextCancellation(t *testing.T) {
 
 	req := &agentv1.LogReq{
 		RequestId:          "test-req-1",
-		Source:             &agentv1.LogReq_FilePath{FilePath: testFile},
 		MaxRateBytesPerSec: 100, // Very slow to allow time for cancellation
+		MaxBytes:           1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
 
 	var chunkCount int
 	chunkSender := func(chunk *commonv1.LogChunk) {
@@ -247,7 +207,9 @@ func TestFileTailer_ContextCancellation(t *testing.T) {
 // TestFileTailer_TailLines tests tail_lines functionality
 func TestFileTailer_TailLines(t *testing.T) {
 	tmpDir := t.TempDir()
-	tailer, _ := setupFileTailerTest(t, []string{filepath.Join(tmpDir, "*")}, tmpDir)
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
 
 	// Create file with numbered lines
 	testFile := filepath.Join(tmpDir, "test.log")
@@ -262,10 +224,11 @@ func TestFileTailer_TailLines(t *testing.T) {
 
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_FilePath{FilePath: testFile},
 		TailLines: 10, // Only last 10 lines
 		Follow:    false,
+		MaxBytes:  1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
 
 	var chunks []*commonv1.LogChunk
 	chunkSender := func(chunk *commonv1.LogChunk) {
@@ -299,7 +262,9 @@ func TestFileTailer_TailLines(t *testing.T) {
 // TestFileTailer_EmptyFile tests handling of empty files
 func TestFileTailer_EmptyFile(t *testing.T) {
 	tmpDir := t.TempDir()
-	tailer, _ := setupFileTailerTest(t, []string{filepath.Join(tmpDir, "*")}, tmpDir)
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
 
 	// Create empty file
 	testFile := filepath.Join(tmpDir, "empty.log")
@@ -309,8 +274,9 @@ func TestFileTailer_EmptyFile(t *testing.T) {
 
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_FilePath{FilePath: testFile},
+		MaxBytes:  1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
 
 	var chunkCount int
 	chunkSender := func(chunk *commonv1.LogChunk) {
@@ -339,7 +305,9 @@ func TestFileTailer_EmptyFile(t *testing.T) {
 // TestFileTailer_SequenceNumbers tests that sequence numbers are correctly assigned
 func TestFileTailer_SequenceNumbers(t *testing.T) {
 	tmpDir := t.TempDir()
-	tailer, _ := setupFileTailerTest(t, []string{filepath.Join(tmpDir, "*")}, tmpDir)
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
 
 	testFile := filepath.Join(tmpDir, "test.log")
 	content := "line 1\nline 2\nline 3\nline 4\nline 5\n"
@@ -349,8 +317,9 @@ func TestFileTailer_SequenceNumbers(t *testing.T) {
 
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
-		Source:    &agentv1.LogReq_FilePath{FilePath: testFile},
+		MaxBytes:  1024 * 1024,
 	}
+	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
 
 	var chunks []*commonv1.LogChunk
 	chunkSender := func(chunk *commonv1.LogChunk) {

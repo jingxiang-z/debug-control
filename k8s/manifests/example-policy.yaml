@@ -3,27 +3,58 @@ kind: Policy
 metadata:
   name: default-policy
 spec:
-  revision: "v1"
-  allowCommands:
-    - ps
-    - dmesg
-    - netstat
-    - top
-    - iostat
-    - vmstat
-    - df
-    - uptime
-  allowLogPaths:
-    - /var/log/*.log
-    - /var/log/app/*.log
-  allowJournalUnits:
-    - nginx.service
-    - kubelet.service
-    - docker.service
-  limits:
-    maxExecSec: 30
-    maxExecBytes: 10485760  # 10 MiB
-    maxLogBytes: 104857600  # 100 MiB
-    maxLogRateBytesPerSec: 1048576  # 1 MiB/s
-  denyAll: false
-
+  revision: "v1.0.0"
+  roles:
+  - name: admin
+    description: "Unrestricted access for cluster admins"
+    commands:
+      allow: ["*"]
+    logs:
+      allowPaths: ["/**"]
+      allowJournalUnits: ["*"]
+    limits:
+      maxExecSec: 300
+      maxExecBytes: 104857600
+      maxLogBytes: 104857600
+      maxLogRateBytesPerSec: 10485760
+  - name: poweruser
+    description: "SRE diagnostic access"
+    commands:
+      allow: ["dmesg", "ps", "top", "strace", "perf", "netstat", "docker", "kubectl"]
+    logs:
+      allowPaths: ["/var/log/**", "/app/logs/**"]
+      allowJournalUnits: ["*"]
+    limits:
+      maxExecSec: 120
+      maxExecBytes: 52428800
+      maxLogBytes: 52428800
+      maxLogRateBytesPerSec: 5242880
+  - name: developer
+    description: "Read-only diagnostics"
+    commands:
+      allow: ["ps", "top", "cat", "tail", "grep"]
+    logs:
+      allowPaths: ["/app/logs/**"]
+      allowJournalUnits: ["myapp.service"]
+    limits:
+      maxExecSec: 60
+      maxExecBytes: 10485760
+      maxLogBytes: 10485760
+      maxLogRateBytesPerSec: 1048576
+  roleBindings:
+  - role: admin
+    subjects:
+    - kind: Group
+      name: cluster-admins
+  - role: poweruser
+    subjects:
+    - kind: Group
+      name: sre-team
+    - kind: User
+      name: alice@company.com
+  - role: developer
+    subjects:
+    - kind: Group
+      name: developers
+  defaultRole: developer
+  emergencyLockdown: false

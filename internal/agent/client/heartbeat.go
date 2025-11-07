@@ -35,42 +35,17 @@ func (c *Client) runHeartbeatLoop(ctx context.Context, errCh chan error) {
 
 // sendHeartbeat constructs and sends a status message.
 func (c *Client) sendHeartbeat() error {
-	policyRev := c.policyCache.GetRevision()
-	if policyRev == "" {
-		policyRev = "v0" // Sealed state
-	}
-
 	// Get connection state
 	connState := c.GetConnectionState()
 
-	// Determine policy state and health
-	policyState := "SEALED"
-	health := "STALE"
-
-	// If disconnected or reconnecting, always report DEGRADED
+	// Determine health based on connection state only
+	health := "READY"
 	if connState == "DISCONNECTED" || connState == "RECONNECTING" {
 		health = "DEGRADED"
-		if c.policyCache.GetRevision() != "" {
-			if c.policyCache.IsStale() {
-				policyState = "STALE"
-			} else {
-				policyState = "UNSEALED"
-			}
-		}
-	} else if c.policyCache.GetRevision() != "" {
-		if c.policyCache.IsStale() {
-			policyState = "STALE"
-			health = "DEGRADED"
-		} else {
-			policyState = "UNSEALED"
-			health = "READY"
-		}
 	}
 
 	status := &agentv1.Status{
 		MachineId:    c.config.MachineID,
-		PolicyRev:    policyRev,
-		PolicyState:  policyState,
 		Health:       health,
 		UptimeS:      uint32(c.Uptime().Seconds()),
 		AuditQ:       uint32(c.GetAuditQueueDepth()),
@@ -84,7 +59,6 @@ func (c *Client) sendHeartbeat() error {
 	}
 
 	c.logger.Debug("sending heartbeat",
-		"policy_rev", policyRev,
 		"health", health,
 		"connection_state", connState,
 		"uptime_s", status.UptimeS,

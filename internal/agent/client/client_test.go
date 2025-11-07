@@ -74,9 +74,6 @@ func TestNew(t *testing.T) {
 					t.Error("HeartbeatInterval not set to default")
 				}
 				// Verify components were initialized
-				if client.policyCache == nil {
-					t.Error("policyCache not initialized")
-				}
 				if client.sendCh == nil {
 					t.Error("sendCh not initialized")
 				}
