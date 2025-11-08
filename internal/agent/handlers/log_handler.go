@@ -11,10 +11,18 @@ import (
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
 
+type fileTailer interface {
+	TailFile(ctx context.Context, req *agentv1.LogReq, chunkSender func(*commonv1.LogChunk)) (*logs.LogResult, error)
+}
+
+type journalTailer interface {
+	TailJournal(ctx context.Context, req *agentv1.LogReq, chunkSender func(*commonv1.LogChunk)) (*logs.LogResult, error)
+}
+
 // LogHandler handles log streaming requests.
 type LogHandler struct {
-	fileTailer    *logs.FileTailer
-	journalTailer *logs.JournalTailer
+	fileTailer    fileTailer
+	journalTailer journalTailer
 	sendCh        chan *agentv1.LinkMsg
 	logger        *slog.Logger
 
@@ -121,9 +129,12 @@ func (h *LogHandler) streamLogs(ctx context.Context, req *agentv1.LogReq) {
 		result, err = h.journalTailer.TailJournal(ctx, req, chunkSender)
 	}
 
+	policyRev := req.GetPolicyRevision()
+
 	// Build and send trailer
 	trailer := &commonv1.LogTrailer{
 		RequestId: requestID,
+		PolicyRev: policyRev,
 	}
 
 	if err != nil {
@@ -149,20 +160,16 @@ func (h *LogHandler) streamLogs(ctx context.Context, req *agentv1.LogReq) {
 		trailer.EndUnixMs = result.EndUnixMs
 	}
 
-	// Send trailer
+	// Send trailer regardless of ctx state so control plane always sees terminal event.
 	trailerMsg := &agentv1.LinkMsg{
 		Kind: &agentv1.LinkMsg_LogTrailer{LogTrailer: trailer},
 	}
-	select {
-	case h.sendCh <- trailerMsg:
-		h.logger.Info("sent log trailer",
-			"request_id", requestID,
-			"ended_reason", trailer.EndedReason,
-			"bytes_sent", trailer.BytesSent,
-		)
-	case <-ctx.Done():
-		h.logger.Warn("context cancelled while sending trailer", "request_id", requestID)
-	}
+	h.sendCh <- trailerMsg
+	h.logger.Info("sent log trailer",
+		"request_id", requestID,
+		"ended_reason", trailer.EndedReason,
+		"bytes_sent", trailer.BytesSent,
+	)
 }
 
 // sendAck sends an ACK or NACK message.

@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	aglimiter "github.com/jingxiang-z/debug-control/internal/agent/limiter"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
@@ -204,6 +205,9 @@ func (e *Executor) Execute(
 		}
 	}()
 
+	// Shared limiter across stdout/stderr
+	outputLimiter := aglimiter.NewSizeLimiter(maxOutputBytes)
+
 	// Stream stdout and stderr concurrently
 	var wg sync.WaitGroup
 	var stdoutErr, stderrErr error
@@ -218,7 +222,7 @@ func (e *Executor) Execute(
 			stdoutPipe,
 			req.GetRequestId(),
 			commonv1.ExecStream_STDOUT,
-			maxOutputBytes,
+			outputLimiter,
 			chunkSender,
 		)
 		result.BytesStdout = bytes
@@ -235,7 +239,7 @@ func (e *Executor) Execute(
 			stderrPipe,
 			req.GetRequestId(),
 			commonv1.ExecStream_STDERR,
-			maxOutputBytes,
+			outputLimiter,
 			chunkSender,
 		)
 		result.BytesStderr = bytes

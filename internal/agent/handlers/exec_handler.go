@@ -41,7 +41,7 @@ func NewExecHandler(sendCh chan *agentv1.LinkMsg, logger *slog.Logger) *ExecHand
 // HandleExecReq processes an execution request.
 func (h *ExecHandler) HandleExecReq(ctx context.Context, req *agentv1.ExecReq) error {
 	requestID := req.GetRequestId()
-	
+
 	h.logger.Info("received exec request",
 		"request_id", requestID,
 		"command", req.GetCommand(),
@@ -54,6 +54,12 @@ func (h *ExecHandler) HandleExecReq(ctx context.Context, req *agentv1.ExecReq) e
 	}
 	if req.GetCommand() == "" {
 		return h.sendNack(requestID, "COMMAND_MISSING")
+	}
+	if req.GetTimeoutSec() == 0 {
+		return h.sendNack(requestID, "TIMEOUT_INVALID")
+	}
+	if req.GetMaxOutputBytes() == 0 {
+		return h.sendNack(requestID, "MAX_OUTPUT_BYTES_INVALID")
 	}
 
 	// Check if request is already active
@@ -107,6 +113,7 @@ func (h *ExecHandler) executeCommand(ctx context.Context, req *agentv1.ExecReq) 
 	// Build and send trailer
 	trailer := &commonv1.ExecTrailer{
 		RequestId: requestID,
+		PolicyRev: req.GetPolicyRevision(),
 	}
 
 	if err != nil {
@@ -121,7 +128,6 @@ func (h *ExecHandler) executeCommand(ctx context.Context, req *agentv1.ExecReq) 
 		// Execution completed (may have failed, but was attempted)
 		trailer.ExitCode = result.ExitCode
 		trailer.Note = result.Note
-		trailer.PolicyRev = ""
 		trailer.ResolvedPath = result.ResolvedPath
 		trailer.BytesStdout = result.BytesStdout
 		trailer.BytesStderr = result.BytesStderr
@@ -165,7 +171,6 @@ func (h *ExecHandler) sendNack(requestID string, reason string) error {
 	return h.sendAck(requestID, false, reason)
 }
 
-
 // cleanupExec removes an execution from the active tracking map.
 func (h *ExecHandler) cleanupExec(requestID string) {
 	h.mu.Lock()
@@ -197,7 +202,7 @@ func (h *ExecHandler) CancelExec(requestID string) error {
 func (h *ExecHandler) GetCancelTime(requestID string) int64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	
+
 	if execCtx, exists := h.activeExecs[requestID]; exists {
 		return execCtx.cancelTimeMs
 	}

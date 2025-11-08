@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-systemd/v22/sdjournal"
+	aglimiter "github.com/jingxiang-z/debug-control/internal/agent/limiter"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
@@ -48,7 +49,7 @@ func (j *JournalTailer) TailJournal(
 		)
 		return &LogResult{
 			RequestID:   req.GetRequestId(),
-			PolicyRev:   "",
+			PolicyRev:   req.GetPolicyRevision(),
 			EndedReason: "error",
 			StartUnixMs: startTime.UnixMilli(),
 			EndUnixMs:   time.Now().UnixMilli(),
@@ -66,7 +67,7 @@ func (j *JournalTailer) TailJournal(
 		)
 		return &LogResult{
 			RequestID:   req.GetRequestId(),
-			PolicyRev:   "",
+			PolicyRev:   req.GetPolicyRevision(),
 			EndedReason: "error",
 			StartUnixMs: startTime.UnixMilli(),
 			EndUnixMs:   time.Now().UnixMilli(),
@@ -81,7 +82,7 @@ func (j *JournalTailer) TailJournal(
 		)
 		return &LogResult{
 			RequestID:   req.GetRequestId(),
-			PolicyRev:   "",
+			PolicyRev:   req.GetPolicyRevision(),
 			EndedReason: "error",
 			StartUnixMs: startTime.UnixMilli(),
 			EndUnixMs:   time.Now().UnixMilli(),
@@ -89,8 +90,9 @@ func (j *JournalTailer) TailJournal(
 	}
 
 	// 4. Create limiters
-	sizeLimiter := NewSizeLimiter(req.GetMaxBytes())
+	sizeLimiter := aglimiter.NewSizeLimiter(req.GetMaxBytes())
 	timeoutWatcher := NewTimeoutWatcher(req.GetMaxDurationS())
+	rateLimiter := aglimiter.NewRateLimiter(req.GetMaxRateBytesPerSec())
 
 	// 5. Stream loop
 	var seq uint64
@@ -169,7 +171,7 @@ loop:
 		messageData := message + "\n"
 
 		// Send the message as a chunk
-		if err := j.sendMessage(ctx, req, messageData, &seq, sizeLimiter, chunkSender); err != nil {
+		if err := j.sendMessage(ctx, req, messageData, &seq, sizeLimiter, rateLimiter, chunkSender); err != nil {
 			if err == errSizeLimitExceeded {
 				endedReason = "cap_hit"
 				break loop
@@ -183,7 +185,7 @@ loop:
 	// 6. Build result
 	result := &LogResult{
 		RequestID:   req.GetRequestId(),
-		PolicyRev:   "",
+		PolicyRev:   req.GetPolicyRevision(),
 		BytesSent:   sizeLimiter.BytesSent(),
 		Truncated:   sizeLimiter.Truncated(),
 		EndedReason: endedReason,
@@ -284,7 +286,8 @@ func (j *JournalTailer) sendMessage(
 	req *agentv1.LogReq,
 	message string,
 	seq *uint64,
-	sizeLimiter *SizeLimiter,
+	sizeLimiter *aglimiter.SizeLimiter,
+	rateLimiter *aglimiter.RateLimiter,
 	chunkSender func(*commonv1.LogChunk),
 ) error {
 	data := []byte(message)
@@ -295,13 +298,19 @@ func (j *JournalTailer) sendMessage(
 	}
 
 	// Apply size limit (may truncate)
-	actualSize := sizeLimiter.Add(len(data))
+	actualSize, _ := sizeLimiter.Consume(len(data))
 	if actualSize < len(data) {
 		data = data[:actualSize]
 	}
 
 	if len(data) == 0 {
 		return errSizeLimitExceeded
+	}
+
+	if rateLimiter != nil {
+		if err := rateLimiter.Wait(ctx, len(data)); err != nil {
+			return err
+		}
 	}
 
 	// Send chunk

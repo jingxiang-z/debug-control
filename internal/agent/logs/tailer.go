@@ -3,6 +3,7 @@ package logs
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	aglimiter "github.com/jingxiang-z/debug-control/internal/agent/limiter"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
@@ -56,8 +58,9 @@ func (t *FileTailer) TailFile(
 	resolvedPath := filePath
 
 	// 1. Create limiters
-	sizeLimiter := NewSizeLimiter(req.GetMaxBytes())
+	sizeLimiter := aglimiter.NewSizeLimiter(req.GetMaxBytes())
 	timeoutWatcher := NewTimeoutWatcher(req.GetMaxDurationS())
+	rateLimiter := aglimiter.NewRateLimiter(req.GetMaxRateBytesPerSec())
 
 	// 2. Open file
 	file, err := os.Open(resolvedPath)
@@ -69,7 +72,7 @@ func (t *FileTailer) TailFile(
 		)
 		return &LogResult{
 			RequestID:   req.GetRequestId(),
-			PolicyRev:   "",
+			PolicyRev:   req.GetPolicyRevision(),
 			EndedReason: "error",
 			StartUnixMs: startTime.UnixMilli(),
 			EndUnixMs:   time.Now().UnixMilli(),
@@ -91,7 +94,7 @@ func (t *FileTailer) TailFile(
 			)
 			return &LogResult{
 				RequestID:   req.GetRequestId(),
-				PolicyRev:   "",
+				PolicyRev:   req.GetPolicyRevision(),
 				EndedReason: "error",
 				StartUnixMs: startTime.UnixMilli(),
 				EndUnixMs:   time.Now().UnixMilli(),
@@ -100,11 +103,14 @@ func (t *FileTailer) TailFile(
 
 		// Send the lines
 		for _, line := range lines {
-			if err := t.sendLine(ctx, req, line+"\n", &seq, sizeLimiter, chunkSender); err != nil {
-				if err == errSizeLimitExceeded {
+			if err := t.sendLine(ctx, req, line+"\n", &seq, sizeLimiter, rateLimiter, chunkSender); err != nil {
+				switch {
+				case errors.Is(err, errSizeLimitExceeded):
 					endedReason = "cap_hit"
-				} else {
+				case errors.Is(err, context.Canceled):
 					endedReason = "canceled"
+				default:
+					endedReason = "error"
 				}
 				break
 			}
@@ -126,11 +132,17 @@ func (t *FileTailer) TailFile(
 			} else {
 				// Send initial lines
 				for _, line := range lines {
-					if err := t.sendLine(ctx, req, line+"\n", &seq, sizeLimiter, chunkSender); err != nil {
-						if err == errSizeLimitExceeded {
+					if err := t.sendLine(ctx, req, line+"\n", &seq, sizeLimiter, rateLimiter, chunkSender); err != nil {
+						if errors.Is(err, errSizeLimitExceeded) {
 							endedReason = "cap_hit"
 							goto done
 						}
+						if errors.Is(err, context.Canceled) {
+							endedReason = "canceled"
+							goto done
+						}
+						endedReason = "error"
+						goto done
 					}
 				}
 			}
@@ -143,14 +155,14 @@ func (t *FileTailer) TailFile(
 		// else: read from current position (beginning)
 
 		// Stream the file
-		endedReason = t.streamFile(ctx, req, file, &seq, sizeLimiter, timeoutWatcher, chunkSender)
+		endedReason = t.streamFile(ctx, req, file, &seq, sizeLimiter, timeoutWatcher, rateLimiter, chunkSender)
 	}
 
 done:
 	// Build result
 	result := &LogResult{
 		RequestID:   req.GetRequestId(),
-		PolicyRev:   "",
+		PolicyRev:   req.GetPolicyRevision(),
 		BytesSent:   sizeLimiter.BytesSent(),
 		Truncated:   sizeLimiter.Truncated(),
 		EndedReason: endedReason,
@@ -174,13 +186,12 @@ func (t *FileTailer) streamFile(
 	req *agentv1.LogReq,
 	file *os.File,
 	seq *uint64,
-	sizeLimiter *SizeLimiter,
+	sizeLimiter *aglimiter.SizeLimiter,
 	timeoutWatcher *TimeoutWatcher,
+	rateLimiter *aglimiter.RateLimiter,
 	chunkSender func(*commonv1.LogChunk),
 ) string {
 	scanner := bufio.NewScanner(file)
-	sinceTime := time.UnixMilli(req.GetSinceUnixMs())
-
 	// Read existing content
 	for scanner.Scan() {
 		select {
@@ -191,18 +202,14 @@ func (t *FileTailer) streamFile(
 
 		line := scanner.Text()
 
-		// Filter by since if specified
-		if req.GetSinceUnixMs() > 0 {
-			// Simple heuristic: skip old lines
-			// In production, you might parse timestamps from log lines
-			// For now, we just stream everything if file was modified after since time
-		}
-
-		if err := t.sendLine(ctx, req, line+"\n", seq, sizeLimiter, chunkSender); err != nil {
-			if err == errSizeLimitExceeded {
+		if err := t.sendLine(ctx, req, line+"\n", seq, sizeLimiter, rateLimiter, chunkSender); err != nil {
+			if errors.Is(err, errSizeLimitExceeded) {
 				return "cap_hit"
 			}
-			return "canceled"
+			if errors.Is(err, context.Canceled) {
+				return "canceled"
+			}
+			return "error"
 		}
 
 		if timeoutWatcher.Exceeded() {
@@ -221,7 +228,7 @@ func (t *FileTailer) streamFile(
 	}
 
 	// Follow mode: watch for new data
-	return t.followFile(ctx, req, file, seq, sizeLimiter, timeoutWatcher, chunkSender, sinceTime)
+	return t.followFile(ctx, req, file, seq, sizeLimiter, timeoutWatcher, rateLimiter, chunkSender)
 }
 
 // followFile watches the file for new data using fsnotify
@@ -230,10 +237,10 @@ func (t *FileTailer) followFile(
 	req *agentv1.LogReq,
 	file *os.File,
 	seq *uint64,
-	sizeLimiter *SizeLimiter,
+	sizeLimiter *aglimiter.SizeLimiter,
 	timeoutWatcher *TimeoutWatcher,
+	rateLimiter *aglimiter.RateLimiter,
 	chunkSender func(*commonv1.LogChunk),
-	sinceTime time.Time,
 ) string {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -265,11 +272,14 @@ func (t *FileTailer) followFile(
 			// Try to read new lines
 			for scanner.Scan() {
 				line := scanner.Text()
-				if err := t.sendLine(ctx, req, line+"\n", seq, sizeLimiter, chunkSender); err != nil {
-					if err == errSizeLimitExceeded {
+				if err := t.sendLine(ctx, req, line+"\n", seq, sizeLimiter, rateLimiter, chunkSender); err != nil {
+					if errors.Is(err, errSizeLimitExceeded) {
 						return "cap_hit"
 					}
-					return "canceled"
+					if errors.Is(err, context.Canceled) {
+						return "canceled"
+					}
+					return "error"
 				}
 			}
 
@@ -283,11 +293,14 @@ func (t *FileTailer) followFile(
 				// File was written to, read new lines
 				for scanner.Scan() {
 					line := scanner.Text()
-					if err := t.sendLine(ctx, req, line+"\n", seq, sizeLimiter, chunkSender); err != nil {
-						if err == errSizeLimitExceeded {
+					if err := t.sendLine(ctx, req, line+"\n", seq, sizeLimiter, rateLimiter, chunkSender); err != nil {
+						if errors.Is(err, errSizeLimitExceeded) {
 							return "cap_hit"
 						}
-						return "canceled"
+						if errors.Is(err, context.Canceled) {
+							return "canceled"
+						}
+						return "error"
 					}
 				}
 			} else if event.Op&fsnotify.Remove == fsnotify.Remove || event.Op&fsnotify.Rename == fsnotify.Rename {
@@ -386,7 +399,8 @@ func (t *FileTailer) sendLine(
 	req *agentv1.LogReq,
 	line string,
 	seq *uint64,
-	sizeLimiter *SizeLimiter,
+	sizeLimiter *aglimiter.SizeLimiter,
+	rateLimiter *aglimiter.RateLimiter,
 	chunkSender func(*commonv1.LogChunk),
 ) error {
 	data := []byte(line)
@@ -397,13 +411,19 @@ func (t *FileTailer) sendLine(
 	}
 
 	// Apply size limit (may truncate)
-	actualSize := sizeLimiter.Add(len(data))
+	actualSize, _ := sizeLimiter.Consume(len(data))
 	if actualSize < len(data) {
 		data = data[:actualSize]
 	}
 
 	if len(data) == 0 {
 		return errSizeLimitExceeded
+	}
+
+	if rateLimiter != nil {
+		if err := rateLimiter.Wait(ctx, len(data)); err != nil {
+			return err
+		}
 	}
 
 	// Send chunk

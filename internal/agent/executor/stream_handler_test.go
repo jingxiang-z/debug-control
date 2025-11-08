@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	aglimiter "github.com/jingxiang-z/debug-control/internal/agent/limiter"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
 
@@ -28,7 +29,7 @@ func TestStreamOutput_BasicStreaming(t *testing.T) {
 		reader,
 		"test-req-1",
 		commonv1.ExecStream_STDOUT,
-		0, // No byte limit
+		nil, // No byte limit
 		chunkSender,
 	)
 
@@ -81,12 +82,14 @@ func TestStreamOutput_ByteLimit(t *testing.T) {
 		chunks = append(chunks, chunk)
 	}
 
+	sizeLimiter := aglimiter.NewSizeLimiter(512)
+
 	totalBytes, _, truncated, err := StreamOutput(
 		context.Background(),
 		reader,
 		"test-req-2",
 		commonv1.ExecStream_STDOUT,
-		512, // Limit to 512 bytes
+		sizeLimiter,
 		chunkSender,
 	)
 
@@ -113,6 +116,70 @@ func TestStreamOutput_ByteLimit(t *testing.T) {
 	}
 }
 
+func TestStreamOutput_SharedLimiter(t *testing.T) {
+	sizeLimiter := aglimiter.NewSizeLimiter(100)
+
+	stdoutData := strings.Repeat("A", 80)
+	stderrData := strings.Repeat("B", 80)
+
+	stdoutReader := strings.NewReader(stdoutData)
+	stderrReader := strings.NewReader(stderrData)
+
+	var stdoutBuilder strings.Builder
+	chunkStdout := func(chunk *commonv1.ExecChunk) {
+		stdoutBuilder.Write(chunk.Data)
+	}
+
+	var stderrBuilder strings.Builder
+	chunkStderr := func(chunk *commonv1.ExecChunk) {
+		stderrBuilder.Write(chunk.Data)
+	}
+
+	totalStdout, _, truncatedStdout, err := StreamOutput(
+		context.Background(),
+		stdoutReader,
+		"shared-req",
+		commonv1.ExecStream_STDOUT,
+		sizeLimiter,
+		chunkStdout,
+	)
+	if err != nil {
+		t.Fatalf("stdout stream failed: %v", err)
+	}
+	if truncatedStdout {
+		t.Fatalf("stdout should not be truncated")
+	}
+
+	totalStderr, _, truncatedStderr, err := StreamOutput(
+		context.Background(),
+		stderrReader,
+		"shared-req",
+		commonv1.ExecStream_STDERR,
+		sizeLimiter,
+		chunkStderr,
+	)
+	if err != nil {
+		t.Fatalf("stderr stream failed: %v", err)
+	}
+	if !truncatedStderr {
+		t.Fatalf("stderr should be truncated once shared limit is hit")
+	}
+
+	if totalStdout != 80 {
+		t.Fatalf("expected 80 stdout bytes, got %d", totalStdout)
+	}
+	if totalStderr != 20 {
+		t.Fatalf("expected remaining 20 bytes for stderr, got %d", totalStderr)
+	}
+
+	if stdoutBuilder.String() != stdoutData {
+		t.Fatalf("stdout data mismatch")
+	}
+	if stderrBuilder.String() != strings.Repeat("B", 20) {
+		t.Fatalf("stderr data mismatch, got %q", stderrBuilder.String())
+	}
+}
+
 // TestStreamOutput_SequenceNumbers tests sequence number tracking
 func TestStreamOutput_SequenceNumbers(t *testing.T) {
 	data := strings.Repeat("X", 100*1024) // 100 KB to get multiple chunks
@@ -128,7 +195,7 @@ func TestStreamOutput_SequenceNumbers(t *testing.T) {
 		reader,
 		"test-req-3",
 		commonv1.ExecStream_STDERR,
-		0,
+		nil,
 		chunkSender,
 	)
 
@@ -170,7 +237,7 @@ func TestStreamOutput_ContextCancellation(t *testing.T) {
 		slowReader,
 		"test-req-4",
 		commonv1.ExecStream_STDOUT,
-		0,
+		nil,
 		chunkSender,
 	)
 
@@ -194,7 +261,7 @@ func TestStreamOutput_EmptyStream(t *testing.T) {
 		reader,
 		"test-req-5",
 		commonv1.ExecStream_STDOUT,
-		0,
+		nil,
 		chunkSender,
 	)
 
@@ -241,7 +308,7 @@ func TestStreamOutput_LargeData(t *testing.T) {
 		reader,
 		"test-req-6",
 		commonv1.ExecStream_STDOUT,
-		0,
+		nil,
 		chunkSender,
 	)
 
@@ -301,4 +368,3 @@ func (r *slowReader) Read(p []byte) (n int, err error) {
 
 	return n, nil
 }
-

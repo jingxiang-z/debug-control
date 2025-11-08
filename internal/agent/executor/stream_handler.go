@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"io"
 
+	aglimiter "github.com/jingxiang-z/debug-control/internal/agent/limiter"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
 
@@ -16,7 +17,7 @@ func StreamOutput(
 	reader io.Reader,
 	requestID string,
 	stream commonv1.ExecStream,
-	maxBytes uint64,
+	sizeLimiter *aglimiter.SizeLimiter,
 	chunkSender func(*commonv1.ExecChunk),
 ) (totalBytes uint64, sha256Hex string, truncated bool, err error) {
 	hasher := sha256.New()
@@ -31,23 +32,35 @@ func StreamOutput(
 		default:
 		}
 
-		// Check if we've hit the byte cap
-		if maxBytes > 0 && totalBytes >= maxBytes {
-			truncated = true
-			break
-		}
-
 		// Read next chunk
 		n, readErr := reader.Read(buf)
 		if n > 0 {
 			data := buf[:n]
 
-			// Check if this chunk would exceed the cap
-			if maxBytes > 0 && totalBytes+uint64(n) > maxBytes {
-				// Truncate this chunk
-				remaining := maxBytes - totalBytes
-				data = buf[:remaining]
-				truncated = true
+			// Apply shared limiter if configured
+			if sizeLimiter != nil {
+				allowed, limitHit := sizeLimiter.Consume(len(data))
+				if allowed == 0 {
+					truncated = true
+					break
+				}
+				if allowed < len(data) {
+					data = data[:allowed]
+					truncated = true
+				}
+				if limitHit {
+					totalBytes += uint64(len(data))
+					hasher.Write(data)
+					chunk := &commonv1.ExecChunk{
+						RequestId: requestID,
+						Stream:    stream,
+						Data:      data,
+						Seq:       seq,
+					}
+					chunkSender(chunk)
+					seq++
+					break
+				}
 			}
 
 			totalBytes += uint64(len(data))

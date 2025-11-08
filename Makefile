@@ -46,7 +46,7 @@ install-tools:
 
 # Run tests
 test:
-	@go test -v -race ./...
+	@go test -race -cover ./...
 
 # Format code
 fmt:

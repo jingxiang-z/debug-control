@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jingxiang-z/debug-control/internal/agent/logs"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
@@ -239,6 +240,8 @@ func TestLogHandler_DuplicateRequestID(t *testing.T) {
 func TestLogHandler_CancelLog(t *testing.T) {
 	tmpDir := t.TempDir()
 	handler, sendCh := setupLogHandlerTest(t)
+	stub := newStubFileTailer()
+	handler.fileTailer = stub
 
 	// Create test file with follow mode to keep stream active
 	testFile := filepath.Join(tmpDir, "test.log")
@@ -272,17 +275,11 @@ func TestLogHandler_CancelLog(t *testing.T) {
 	case <-time.After(1 * time.Second):
 		t.Fatal("timeout waiting for ACK")
 	}
-
-	// Drain any initial chunks that were already sent
-	drainTimer := time.After(100 * time.Millisecond)
-drainLoop:
-	for {
-		select {
-		case <-sendCh:
-			// Discard
-		case <-drainTimer:
-			break drainLoop
-		}
+	// Wait for stub tailer to start before canceling
+	select {
+	case <-stub.started:
+	case <-time.After(1 * time.Second):
+		t.Fatal("stub tailer never started")
 	}
 
 	// Now cancel the stream
@@ -356,6 +353,28 @@ func collectMessages(t *testing.T, ch chan *agentv1.LinkMsg, timeout time.Durati
 			return messages
 		}
 	}
+}
+
+type stubFileTailer struct {
+	started chan struct{}
+}
+
+func newStubFileTailer() *stubFileTailer {
+	return &stubFileTailer{
+		started: make(chan struct{}),
+	}
+}
+
+func (s *stubFileTailer) TailFile(ctx context.Context, req *agentv1.LogReq, chunkSender func(*commonv1.LogChunk)) (*logs.LogResult, error) {
+	close(s.started)
+	<-ctx.Done()
+	now := time.Now().UnixMilli()
+	return &logs.LogResult{
+		RequestID:   req.GetRequestId(),
+		EndedReason: "canceled",
+		StartUnixMs: now,
+		EndUnixMs:   now,
+	}, ctx.Err()
 }
 
 func findAck(t *testing.T, messages []*agentv1.LinkMsg, requestID string) *commonv1.Ack {
