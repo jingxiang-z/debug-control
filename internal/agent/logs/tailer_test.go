@@ -1,7 +1,10 @@
 package logs
 
 import (
+	"bufio"
 	"context"
+	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -9,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
+	aglimiter "github.com/jingxiang-z/debug-control/internal/agent/limiter"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
@@ -19,6 +24,18 @@ func TestFileTailer_BasicRead(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
 	tailer := NewFileTailer(logger)
+	origWatcher := fsnotifyNewWatcher
+	watcherCh := make(chan *fsnotify.Watcher, 1)
+	fsnotifyNewWatcher = func() (*fsnotify.Watcher, error) {
+		w, err := origWatcher()
+		if err == nil {
+			watcherCh <- w
+		}
+		return w, err
+	}
+	t.Cleanup(func() {
+		fsnotifyNewWatcher = origWatcher
+	})
 
 	// Create test file
 	testFile := filepath.Join(tmpDir, "test.log")
@@ -341,5 +358,350 @@ func TestFileTailer_SequenceNumbers(t *testing.T) {
 		if chunk.RequestId != "test-req-1" {
 			t.Errorf("chunk %d has wrong request_id: expected %q, got %q", i, "test-req-1", chunk.RequestId)
 		}
+	}
+}
+
+// TestFileTailer_FollowMode ensures followFile honors context cancellation.
+func TestFileTailer_FollowMode(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
+
+	testFile := filepath.Join(tmpDir, "follow.log")
+	if err := os.WriteFile(testFile, []byte("initial line\n"), 0644); err != nil {
+		t.Fatalf("failed to seed test file: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	req := &agentv1.LogReq{
+		RequestId:    "follow-req",
+		Follow:       true,
+		MaxBytes:     1024 * 1024,
+		MaxDurationS: 15,
+	}
+	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		cancel()
+	}()
+
+	fileHandle, err := os.Open(testFile)
+	if err != nil {
+		t.Fatalf("failed to open file for follow: %v", err)
+	}
+	defer fileHandle.Close()
+	if _, err := fileHandle.Seek(0, io.SeekEnd); err != nil {
+		t.Fatalf("failed to seek to end: %v", err)
+	}
+
+	var seq uint64
+	sizeLimiter := aglimiter.NewSizeLimiter(req.GetMaxBytes())
+	timeoutWatcher := NewTimeoutWatcher(req.GetMaxDurationS())
+
+	var chunks []string
+	chunkSender := func(chunk *commonv1.LogChunk) {
+		chunks = append(chunks, string(chunk.Data))
+	}
+
+	endedReason := tailer.followFile(ctx, req, fileHandle, &seq, sizeLimiter, timeoutWatcher, nil, chunkSender)
+
+	if endedReason != "canceled" {
+		t.Fatalf("expected canceled ended_reason, got %q", endedReason)
+	}
+
+	if len(chunks) != 0 {
+		t.Fatalf("expected no chunks when nothing new written, got %d", len(chunks))
+	}
+}
+
+// TestFileTailer_FollowModeWatcherError ensures watcher creation errors are surfaced.
+func TestFileTailer_FollowModeWatcherError(t *testing.T) {
+	tmpDir := t.TempDir()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
+
+	testFile := filepath.Join(tmpDir, "follow.log")
+	if err := os.WriteFile(testFile, []byte("data\n"), 0644); err != nil {
+		t.Fatalf("failed to seed file: %v", err)
+	}
+
+	orig := fsnotifyNewWatcher
+	defer func() { fsnotifyNewWatcher = orig }()
+	fsnotifyNewWatcher = func() (*fsnotify.Watcher, error) {
+		return nil, errors.New("watcher boom")
+	}
+
+	fileHandle, err := os.Open(testFile)
+	if err != nil {
+		t.Fatalf("failed to open file: %v", err)
+	}
+	defer fileHandle.Close()
+
+	var seq uint64
+	req := &agentv1.LogReq{
+		RequestId:    "follow-req",
+		Follow:       true,
+		MaxBytes:     1024,
+		MaxDurationS: 1,
+	}
+
+	result := tailer.followFile(context.Background(), req, fileHandle, &seq, aglimiter.NewSizeLimiter(req.GetMaxBytes()), NewTimeoutWatcher(req.GetMaxDurationS()), nil, func(*commonv1.LogChunk) {})
+	if result != "error" {
+		t.Fatalf("expected error ended_reason, got %q", result)
+	}
+}
+
+func TestFileTailer_LongLineError(t *testing.T) {
+	tmpDir := t.TempDir()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
+
+	testFile := filepath.Join(tmpDir, "long.log")
+	longLine := strings.Repeat("a", bufio.MaxScanTokenSize+10)
+	if err := os.WriteFile(testFile, []byte(longLine+"\n"), 0644); err != nil {
+		t.Fatalf("failed to create test file: %v", err)
+	}
+
+	req := &agentv1.LogReq{
+		RequestId: "long-line",
+		MaxBytes:  1024 * 1024,
+	}
+	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+
+	result, err := tailer.TailFile(context.Background(), req, func(*commonv1.LogChunk) {})
+	if err != nil {
+		t.Fatalf("expected graceful error handling, got %v", err)
+	}
+	if result == nil || result.EndedReason != "error" {
+		t.Fatalf("expected ended_reason error, got %+v", result)
+	}
+}
+
+func TestFileTailer_FollowWithTailLines(t *testing.T) {
+	tmpDir := t.TempDir()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
+
+	testFile := filepath.Join(tmpDir, "follow-tail.log")
+	content := strings.Join([]string{"one\n", "two\n", "three\n", "four\n", "five\n"}, "")
+	if err := os.WriteFile(testFile, []byte(content), 0644); err != nil {
+		t.Fatalf("failed to seed file: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		cancel()
+	}()
+
+	req := &agentv1.LogReq{
+		RequestId: "follow-tail",
+		Follow:    true,
+		TailLines: 2,
+		MaxBytes:  1024 * 1024,
+	}
+	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+
+	var received []string
+	chunkSender := func(chunk *commonv1.LogChunk) {
+		received = append(received, string(chunk.Data))
+	}
+
+	result, err := tailer.TailFile(ctx, req, chunkSender)
+	if err != nil {
+		t.Fatalf("TailFile failed: %v", err)
+	}
+	if result.EndedReason != "canceled" {
+		t.Fatalf("expected canceled ended_reason, got %q", result.EndedReason)
+	}
+
+	if len(received) == 0 {
+		t.Fatal("expected initial tail_lines chunks to be sent")
+	}
+
+	joined := strings.Join(received, "")
+	if !strings.Contains(joined, "four") || !strings.Contains(joined, "five") {
+		t.Fatalf("expected last two lines, got %q", joined)
+	}
+}
+
+func installWatcherHook(t *testing.T) chan *fsnotify.Watcher {
+	t.Helper()
+	watcherCh := make(chan *fsnotify.Watcher, 1)
+	orig := fsnotifyNewWatcher
+	fsnotifyNewWatcher = func() (*fsnotify.Watcher, error) {
+		w, err := orig()
+		if err == nil {
+			watcherCh <- w
+		}
+		return w, err
+	}
+	t.Cleanup(func() {
+		fsnotifyNewWatcher = orig
+	})
+	return watcherCh
+}
+
+func TestFileTailer_FollowHandlesWriteEvent(t *testing.T) {
+	tmpDir := t.TempDir()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
+
+	testFile := filepath.Join(tmpDir, "follow-event.log")
+	if err := os.WriteFile(testFile, []byte("initial\n"), 0644); err != nil {
+		t.Fatalf("failed to seed file: %v", err)
+	}
+
+	fileHandle, err := os.Open(testFile)
+	if err != nil {
+		t.Fatalf("failed to open file: %v", err)
+	}
+	defer fileHandle.Close()
+	if _, err := fileHandle.Seek(0, io.SeekEnd); err != nil {
+		t.Fatalf("failed to seek: %v", err)
+	}
+
+	watcherCh := installWatcherHook(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	go func() {
+		watcher := <-watcherCh
+		time.Sleep(100 * time.Millisecond)
+		watcher.Events <- fsnotify.Event{Name: testFile, Op: fsnotify.Write}
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+	}()
+
+	var seq uint64
+	ended := tailer.followFile(ctx, &agentv1.LogReq{RequestId: "follow-event"}, fileHandle, &seq, aglimiter.NewSizeLimiter(0), NewTimeoutWatcher(0), nil, func(*commonv1.LogChunk) {})
+	if ended != "canceled" {
+		t.Fatalf("expected canceled ended_reason, got %q", ended)
+	}
+}
+
+func TestFileTailer_FollowHandlesWatcherError(t *testing.T) {
+	tmpDir := t.TempDir()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
+
+	testFile := filepath.Join(tmpDir, "follow-error.log")
+	if err := os.WriteFile(testFile, []byte("initial\n"), 0644); err != nil {
+		t.Fatalf("failed to seed file: %v", err)
+	}
+
+	fileHandle, err := os.Open(testFile)
+	if err != nil {
+		t.Fatalf("failed to open file: %v", err)
+	}
+	defer fileHandle.Close()
+	if _, err := fileHandle.Seek(0, io.SeekEnd); err != nil {
+		t.Fatalf("failed to seek: %v", err)
+	}
+
+	watcherCh := installWatcherHook(t)
+	go func() {
+		watcher := <-watcherCh
+		time.Sleep(100 * time.Millisecond)
+		watcher.Errors <- errors.New("watcher failure")
+	}()
+
+	var seq uint64
+	ended := tailer.followFile(context.Background(), &agentv1.LogReq{RequestId: "follow-error"}, fileHandle, &seq, aglimiter.NewSizeLimiter(0), NewTimeoutWatcher(0), nil, func(*commonv1.LogChunk) {})
+	if ended != "error" {
+		t.Fatalf("expected error ended_reason, got %q", ended)
+	}
+}
+
+func TestFileTailer_FollowHandlesRemoval(t *testing.T) {
+	tmpDir := t.TempDir()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
+
+	testFile := filepath.Join(tmpDir, "follow-rotate.log")
+	if err := os.WriteFile(testFile, []byte("initial\n"), 0644); err != nil {
+		t.Fatalf("failed to seed file: %v", err)
+	}
+
+	fileHandle, err := os.Open(testFile)
+	if err != nil {
+		t.Fatalf("failed to open file: %v", err)
+	}
+	defer fileHandle.Close()
+	if _, err := fileHandle.Seek(0, io.SeekEnd); err != nil {
+		t.Fatalf("failed to seek: %v", err)
+	}
+
+	watcherCh := installWatcherHook(t)
+	go func() {
+		watcher := <-watcherCh
+		time.Sleep(100 * time.Millisecond)
+		watcher.Events <- fsnotify.Event{Name: testFile, Op: fsnotify.Remove}
+	}()
+
+	var seq uint64
+	ended := tailer.followFile(context.Background(), &agentv1.LogReq{RequestId: "follow-remove"}, fileHandle, &seq, aglimiter.NewSizeLimiter(0), NewTimeoutWatcher(0), nil, func(*commonv1.LogChunk) {})
+	if ended != "eof" {
+		t.Fatalf("expected eof ended_reason, got %q", ended)
+	}
+}
+func TestFileTailer_StreamFileTimeout(t *testing.T) {
+	tmpDir := t.TempDir()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
+
+	testFile := filepath.Join(tmpDir, "timeout.log")
+	if err := os.WriteFile(testFile, []byte("alpha\nbeta\n"), 0644); err != nil {
+		t.Fatalf("failed to create test file: %v", err)
+	}
+
+	fileHandle, err := os.Open(testFile)
+	if err != nil {
+		t.Fatalf("failed to open file: %v", err)
+	}
+	defer fileHandle.Close()
+
+	var seq uint64
+	req := &agentv1.LogReq{
+		RequestId: "timeout-test",
+		MaxBytes:  1024,
+	}
+	timeoutWatcher := &TimeoutWatcher{
+		deadline: time.Now().Add(-time.Second),
+		enabled:  true,
+	}
+
+	ended := tailer.streamFile(context.Background(), req, fileHandle, &seq, aglimiter.NewSizeLimiter(req.GetMaxBytes()), timeoutWatcher, nil, func(*commonv1.LogChunk) {})
+	if ended != "timeout" {
+		t.Fatalf("expected timeout ended_reason, got %q", ended)
+	}
+}
+
+func TestFileTailer_TailLinesSizeLimit(t *testing.T) {
+	tmpDir := t.TempDir()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+	tailer := NewFileTailer(logger)
+
+	testFile := filepath.Join(tmpDir, "tail-lines-limit.log")
+	if err := os.WriteFile(testFile, []byte("one\n"+"two\n"), 0644); err != nil {
+		t.Fatalf("failed to seed file: %v", err)
+	}
+
+	req := &agentv1.LogReq{
+		RequestId: "tail-lines-limit",
+		TailLines: 5,
+		MaxBytes:  4,
+	}
+	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+
+	result, err := tailer.TailFile(context.Background(), req, func(*commonv1.LogChunk) {})
+	if err != nil {
+		t.Fatalf("TailFile failed: %v", err)
+	}
+	if result.EndedReason != "cap_hit" {
+		t.Fatalf("expected cap_hit ended_reason, got %q", result.EndedReason)
 	}
 }

@@ -53,6 +53,7 @@ type Config struct {
 	ReconnectBaseDelay  time.Duration // Initial delay before reconnection attempts
 	ReconnectMaxDelay   time.Duration // Maximum delay between reconnection attempts
 	ReconnectMaxRetries int           // Max consecutive failures before giving up (0 = infinite)
+	DialOptions         []grpc.DialOption
 }
 
 // Client manages the agent's connection to the control plane.
@@ -82,7 +83,7 @@ type Client struct {
 	connected         bool
 	connectionState   string // CONNECTED, DISCONNECTED, RECONNECTING
 	startTime         time.Time
-	reconnectAttempts int    // Current consecutive reconnect attempts
+	reconnectAttempts int // Current consecutive reconnect attempts
 
 	// Lifecycle
 	ctx    context.Context
@@ -125,6 +126,11 @@ func New(config Config) (*Client, error) {
 	}
 
 	// ReconnectMaxRetries can be 0 (infinite), so don't set a default if not specified
+	if len(config.DialOptions) == 0 {
+		config.DialOptions = []grpc.DialOption{
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+		}
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -175,9 +181,8 @@ func (c *Client) Connect(ctx context.Context) error {
 	c.logger.Info("connecting to control plane", "addr", c.config.ControlPlaneAddr)
 
 	// TODO: Add mTLS credentials instead of insecure
-	conn, err := grpc.NewClient(c.config.ControlPlaneAddr,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
+	dialOpts := append([]grpc.DialOption(nil), c.config.DialOptions...)
+	conn, err := grpc.NewClient(c.config.ControlPlaneAddr, dialOpts...)
 	if err != nil {
 		return fmt.Errorf("failed to create client: %w", err)
 	}

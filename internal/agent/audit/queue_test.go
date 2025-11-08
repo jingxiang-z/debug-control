@@ -3,6 +3,7 @@ package audit
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
@@ -188,5 +189,71 @@ func TestQueue_MarkFailed(t *testing.T) {
 	// Record should be in queue
 	if size := q.Size(); size != 1 {
 		t.Errorf("expected size 1, got %d", size)
+	}
+}
+
+func TestQueue_LoadSkipsInvalidRecords(t *testing.T) {
+	tmpDir := t.TempDir()
+	queuePath := filepath.Join(tmpDir, "seed.queue")
+
+	lines := []string{
+		`{"id":"valid-exec","type":"exec","exec_trailer":{"request_id":"valid-exec"}}`,
+		`this is not json`,
+		`{"id":"valid-log","type":"log","log_trailer":{"request_id":"valid-log"}}`,
+	}
+	if err := os.WriteFile(queuePath, []byte(strings.Join(lines, "\n")), 0644); err != nil {
+		t.Fatalf("failed to seed queue file: %v", err)
+	}
+
+	q, err := NewQueue(QueueConfig{
+		MaxSize:  5,
+		FilePath: queuePath,
+	})
+	if err != nil {
+		t.Fatalf("NewQueue failed: %v", err)
+	}
+
+	if size := q.Size(); size != 2 {
+		t.Fatalf("expected 2 valid records loaded, got %d", size)
+	}
+}
+
+func TestQueue_PersistLockedError(t *testing.T) {
+	tmpDir := t.TempDir()
+	queuePath := filepath.Join(tmpDir, "test.queue")
+	q, err := NewQueue(QueueConfig{
+		MaxSize:  10,
+		FilePath: queuePath,
+	})
+	if err != nil {
+		t.Fatalf("failed to create queue: %v", err)
+	}
+
+	record := &Record{
+		ID:   "persist",
+		Type: RecordTypeExec,
+		ExecTrailer: &commonv1.ExecTrailer{
+			RequestId: "persist",
+		},
+	}
+	if err := q.Enqueue(record); err != nil {
+		t.Fatalf("failed to enqueue record: %v", err)
+	}
+
+	roDir := filepath.Join(tmpDir, "ro")
+	if err := os.Mkdir(roDir, 0500); err != nil {
+		t.Fatalf("failed to create read-only dir: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(roDir, 0700)
+	})
+
+	q.mu.Lock()
+	q.filePath = filepath.Join(roDir, "blocked.queue")
+	err = q.persistLocked()
+	q.mu.Unlock()
+
+	if err == nil {
+		t.Fatal("expected persistLocked to fail for read-only directory")
 	}
 }

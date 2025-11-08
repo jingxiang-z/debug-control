@@ -16,6 +16,8 @@ import (
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
 
+var fsnotifyNewWatcher = fsnotify.NewWatcher
+
 // FileTailer streams log data from files.
 type FileTailer struct {
 	logger *slog.Logger
@@ -242,7 +244,7 @@ func (t *FileTailer) followFile(
 	rateLimiter *aglimiter.RateLimiter,
 	chunkSender func(*commonv1.LogChunk),
 ) string {
-	watcher, err := fsnotify.NewWatcher()
+	watcher, err := fsnotifyNewWatcher()
 	if err != nil {
 		t.logger.Error("failed to create watcher", "err", err)
 		return "error"
