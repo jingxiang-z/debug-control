@@ -1,6 +1,9 @@
 package agentserver
 
 import (
+	"time"
+
+	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 )
@@ -51,7 +54,31 @@ func (s *Server) handleStatus(statusMsg *agentv1.Status, machineID string, peerA
 	// Update connection with heartbeat information
 	s.updateConnectionStatus(machineID, statusMsg)
 
+	// Queue async status update to k8s Machine CRD
+	k8sStatus := k8sclient.MachineStatus{
+		Phase:           mapHealthToPhase(statusMsg.GetHealth()),
+		LastHeartbeat:   time.Now(),
+		AgentVersion:    statusMsg.GetAgentVersion(),
+		Uptime:          statusMsg.GetUptimeS(),
+		AuditQueueDepth: statusMsg.GetAuditQ(),
+	}
+	s.queueStatusUpdate(machineID, k8sStatus)
+
 	return nil
+}
+
+// mapHealthToPhase converts agent health string to Machine phase.
+func mapHealthToPhase(health string) string {
+	switch health {
+	case "READY":
+		return "Ready"
+	case "DEGRADED":
+		return "Degraded"
+	case "STALE":
+		return "Offline"
+	default:
+		return "Pending"
+	}
 }
 
 // handleAck processes acknowledgment messages from agents.

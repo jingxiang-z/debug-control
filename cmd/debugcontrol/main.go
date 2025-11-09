@@ -13,6 +13,7 @@ import (
 	"github.com/jingxiang-z/debug-control/internal/controlplane/agentserver"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/apiserver"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/dispatcher"
+	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
 	"google.golang.org/grpc"
@@ -22,6 +23,7 @@ import (
 func main() {
 	var (
 		listenAddr = flag.String("listen", ":8443", "gRPC listen address for agent connections")
+		kubeconfig = flag.String("kubeconfig", "", "Path to kubeconfig file (defaults to in-cluster config or ~/.kube/config)")
 	)
 
 	flag.Parse()
@@ -29,17 +31,30 @@ func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{}))
 	logger.Info("starting debug-control backend", "listen_addr", *listenAddr)
 
+	// Initialize Kubernetes client
+	k8sClient, err := k8sclient.New(k8sclient.Config{
+		Kubeconfig: *kubeconfig,
+		Logger:     logger,
+	})
+	if err != nil {
+		logger.Error("failed to initialize kubernetes client", "error", err)
+		os.Exit(1)
+	}
+	machineClient := k8sClient.Machines()
+
 	grpcServer := grpc.NewServer()
 	agentServer := agentserver.New(agentserver.Config{
-		Logger: logger,
+		Logger:        logger,
+		MachineClient: machineClient,
 	})
 
 	dispatch := dispatcher.New(agentServer, logger)
 	agentServer.SetMessageHandler(dispatch)
 
 	apiServer := apiserver.New(apiserver.Config{
-		Logger:     logger,
-		Dispatcher: dispatch,
+		Logger:        logger,
+		Dispatcher:    dispatch,
+		MachineClient: machineClient,
 	})
 
 	agentv1.RegisterDebugControlServiceServer(grpcServer, agentServer)
@@ -80,6 +95,7 @@ func main() {
 	done := make(chan struct{})
 	go func() {
 		grpcServer.GracefulStop()
+		agentServer.Shutdown() // Shutdown agent server to flush pending status updates
 		close(done)
 	}()
 
@@ -89,5 +105,9 @@ func main() {
 	case <-shutdownCtx.Done():
 		logger.Warn("force stopping gRPC server")
 		grpcServer.Stop()
+		<-done
+		logger.Info("gRPC server stopped")
 	}
+
+	logger.Info("shutdown complete")
 }

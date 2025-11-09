@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 	"google.golang.org/grpc/peer"
@@ -21,12 +22,19 @@ const (
 
 	// errorChannelBufferSize is the buffer for stream error channels
 	errorChannelBufferSize = 2
+
+	// statusUpdateChannelBuffer is the buffer for async status updates to k8s
+	statusUpdateChannelBuffer = 50
 )
 
 // Config configures the DebugControl gRPC server.
 type Config struct {
 	// Logger provides structured logs for server events. If nil, slog.Default() is used.
 	Logger *slog.Logger
+
+	// MachineClient is used to update Machine CRD status on heartbeats.
+	// If nil, status updates to k8s will be skipped.
+	MachineClient k8sclient.MachineClient
 }
 
 // MessageHandler receives events emitted by connected agents.
@@ -43,13 +51,27 @@ type MessageHandler interface {
 type Server struct {
 	agentv1.UnimplementedDebugControlServiceServer
 
-	logger *slog.Logger
+	logger        *slog.Logger
+	machineClient k8sclient.MachineClient
 
 	mu     sync.RWMutex
 	agents map[string]*agentConnection
 
 	handlerMu sync.RWMutex
 	handler   MessageHandler
+
+	// Status update queue for async k8s updates
+	statusUpdateCh chan statusUpdate
+	statusUpdateWg sync.WaitGroup
+	shutdownCtx    context.Context
+	shutdownCancel context.CancelFunc
+	shutdownOnce   sync.Once
+}
+
+// statusUpdate represents a pending Machine CRD status update.
+type statusUpdate struct {
+	machineID string
+	status    k8sclient.MachineStatus
 }
 
 // agentConnection represents a connected agent stream.
@@ -73,10 +95,34 @@ func New(cfg Config) *Server {
 		logger = slog.Default()
 	}
 
-	return &Server{
-		logger: logger.With("component", "agentserver"),
-		agents: make(map[string]*agentConnection),
+	shutdownCtx, shutdownCancel := context.WithCancel(context.Background())
+
+	s := &Server{
+		logger:         logger.With("component", "agentserver"),
+		machineClient:  cfg.MachineClient,
+		agents:         make(map[string]*agentConnection),
+		statusUpdateCh: make(chan statusUpdate, statusUpdateChannelBuffer),
+		shutdownCtx:    shutdownCtx,
+		shutdownCancel: shutdownCancel,
 	}
+
+	// Start background worker for async k8s status updates
+	if cfg.MachineClient != nil {
+		s.statusUpdateWg.Add(1)
+		go s.statusUpdateWorker()
+	}
+
+	return s
+}
+
+// Shutdown gracefully stops the server and waits for pending status updates.
+func (s *Server) Shutdown() {
+	s.shutdownOnce.Do(func() {
+		close(s.statusUpdateCh)
+		s.statusUpdateWg.Wait()
+		s.shutdownCancel()
+		s.logger.Info("agent server shutdown complete")
+	})
 }
 
 // peerAddress extracts the peer address from a context.
@@ -98,4 +144,50 @@ func (s *Server) getHandler() MessageHandler {
 	s.handlerMu.RLock()
 	defer s.handlerMu.RUnlock()
 	return s.handler
+}
+
+// statusUpdateWorker processes async Machine CRD status updates.
+// This runs in a background goroutine to avoid blocking agent heartbeat processing.
+func (s *Server) statusUpdateWorker() {
+	defer s.statusUpdateWg.Done()
+
+	s.logger.Info("status update worker started")
+
+	for update := range s.statusUpdateCh {
+		// Use a timeout context for each update
+		ctx, cancel := context.WithTimeout(s.shutdownCtx, 5*time.Second)
+
+		err := s.machineClient.UpdateStatus(ctx, update.machineID, update.status)
+		if err != nil {
+			s.logger.Error("failed to update machine status in k8s",
+				"machine", update.machineID,
+				"phase", update.status.Phase,
+				"error", err,
+			)
+		} else {
+			s.logger.Debug("updated machine status in k8s",
+				"machine", update.machineID,
+				"phase", update.status.Phase,
+			)
+		}
+
+		cancel()
+	}
+
+	s.logger.Info("status update worker stopped")
+}
+
+// queueStatusUpdate enqueues a Machine CRD status update.
+// This is non-blocking; if the queue is full, the update is dropped.
+func (s *Server) queueStatusUpdate(machineID string, status k8sclient.MachineStatus) {
+	if s.machineClient == nil {
+		return // k8s integration disabled
+	}
+
+	select {
+	case s.statusUpdateCh <- statusUpdate{machineID: machineID, status: status}:
+		// Successfully queued
+	default:
+		s.logger.Warn("status update queue full, dropping update", "machine", machineID)
+	}
 }

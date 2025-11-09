@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/jingxiang-z/debug-control/internal/controlplane/dispatcher"
+	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
 	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -12,8 +13,9 @@ import (
 
 // Config configures the API server.
 type Config struct {
-	Dispatcher *dispatcher.Dispatcher
-	Logger     *slog.Logger
+	Dispatcher    *dispatcher.Dispatcher
+	MachineClient k8sclient.MachineClient
+	Logger        *slog.Logger
 }
 
 // Server hosts the CLI-facing DebugAPIService gRPC API.
@@ -21,8 +23,9 @@ type Config struct {
 type Server struct {
 	apiv1.UnimplementedDebugAPIServiceServer
 
-	dispatcher *dispatcher.Dispatcher
-	logger     *slog.Logger
+	dispatcher    *dispatcher.Dispatcher
+	machineClient k8sclient.MachineClient
+	logger        *slog.Logger
 }
 
 // New creates a new Server instance.
@@ -32,8 +35,9 @@ func New(cfg Config) *Server {
 		logger = slog.Default()
 	}
 	return &Server{
-		dispatcher: cfg.Dispatcher,
-		logger:     logger.With("component", "apiserver"),
+		dispatcher:    cfg.Dispatcher,
+		machineClient: cfg.MachineClient,
+		logger:        logger.With("component", "apiserver"),
 	}
 }
 
@@ -44,14 +48,70 @@ func (s *Server) ensureDispatcher() error {
 	return nil
 }
 
-// ListMachines is not yet implemented.
+// ListMachines returns a list of machines matching the query criteria.
 func (s *Server) ListMachines(ctx context.Context, req *apiv1.ListMachinesReq) (*apiv1.ListMachinesRes, error) {
-	return nil, status.Error(codes.Unimplemented, "ListMachines not implemented")
+	if s.machineClient == nil {
+		return nil, status.Error(codes.FailedPrecondition, "machine client not configured")
+	}
+
+	// Build list options
+	opts := k8sclient.ListOptions{
+		LabelSelector: req.GetLabelSelector(),
+		Continue:      req.GetPageToken(),
+	}
+
+	// Set default page size if not specified
+	pageSize := req.GetPageSize()
+	if pageSize == 0 {
+		pageSize = 50 // default page size
+	} else if pageSize > 1000 {
+		pageSize = 1000 // max page size
+	}
+	opts.Limit = int64(pageSize)
+
+	// List machines from k8s
+	machineList, err := s.machineClient.List(ctx, opts)
+	if err != nil {
+		s.logger.Error("failed to list machines", "error", err, "selector", req.GetLabelSelector())
+		return nil, status.Errorf(codes.Internal, "failed to list machines: %v", err)
+	}
+
+	// Filter by free text query if provided
+	machines := machineList.Items
+	if req.GetQ() != "" {
+		machines = filterByQuery(machines, req.GetQ())
+	}
+
+	s.logger.Debug("listed machines", "count", len(machines), "selector", req.GetLabelSelector())
+
+	return &apiv1.ListMachinesRes{
+		Machines:      k8sclient.ToProtoList(machines),
+		NextPageToken: machineList.Continue,
+	}, nil
 }
 
-// GetMachine is not yet implemented.
+// GetMachine retrieves a single machine by name.
 func (s *Server) GetMachine(ctx context.Context, req *apiv1.GetMachineReq) (*apiv1.Machine, error) {
-	return nil, status.Error(codes.Unimplemented, "GetMachine not implemented")
+	if s.machineClient == nil {
+		return nil, status.Error(codes.FailedPrecondition, "machine client not configured")
+	}
+
+	if req.GetName() == "" {
+		return nil, status.Error(codes.InvalidArgument, "machine name is required")
+	}
+
+	machine, err := s.machineClient.Get(ctx, req.GetName())
+	if err != nil {
+		s.logger.Error("failed to get machine", "name", req.GetName(), "error", err)
+		// Check if it's a not found error
+		if isNotFound(err) {
+			return nil, status.Errorf(codes.NotFound, "machine %q not found", req.GetName())
+		}
+		return nil, status.Errorf(codes.Internal, "failed to get machine: %v", err)
+	}
+
+	s.logger.Debug("retrieved machine", "name", machine.Name, "phase", machine.Status.Phase)
+	return machine.ToProto(), nil
 }
 
 // Exec streams exec chunks/trailers from agents to the CLI.
@@ -176,4 +236,80 @@ func cancelMessage(accepted bool) string {
 // ListAudits is not yet implemented.
 func (s *Server) ListAudits(ctx context.Context, req *apiv1.ListAuditsReq) (*apiv1.ListAuditsRes, error) {
 	return nil, status.Error(codes.Unimplemented, "ListAudits not implemented")
+}
+
+// filterByQuery filters machines by free text query.
+// The query matches against machine name and label values.
+func filterByQuery(machines []k8sclient.Machine, query string) []k8sclient.Machine {
+	if query == "" {
+		return machines
+	}
+
+	filtered := make([]k8sclient.Machine, 0, len(machines))
+	for _, machine := range machines {
+		// Match against name
+		if contains(machine.Name, query) {
+			filtered = append(filtered, machine)
+			continue
+		}
+
+		// Match against label values
+		for _, value := range machine.Labels {
+			if contains(value, query) {
+				filtered = append(filtered, machine)
+				break
+			}
+		}
+	}
+
+	return filtered
+}
+
+// contains checks if s contains substr (case-insensitive).
+func contains(s, substr string) bool {
+	// Simple case-insensitive substring match
+	// Could use strings.Contains with strings.ToLower for case-insensitive
+	return len(s) >= len(substr) && matchesSubstring(s, substr)
+}
+
+func matchesSubstring(s, substr string) bool {
+	if substr == "" {
+		return true
+	}
+	for i := 0; i <= len(s)-len(substr); i++ {
+		if caseInsensitiveEqual(s[i:i+len(substr)], substr) {
+			return true
+		}
+	}
+	return false
+}
+
+func caseInsensitiveEqual(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		ca, cb := a[i], b[i]
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			return false
+		}
+	}
+	return true
+}
+
+// isNotFound checks if an error is a Kubernetes NotFound error.
+func isNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	// Check if the error message contains "not found"
+	// This is a simple heuristic; ideally we'd use apierrors.IsNotFound
+	errMsg := err.Error()
+	return contains(errMsg, "not found")
 }
