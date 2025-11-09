@@ -29,11 +29,11 @@ func TestFromUnstructured(t *testing.T) {
 
 	// Set status
 	status := map[string]interface{}{
-		"phase":            "Ready",
-		"lastHeartbeat":    "2025-10-23T10:00:00Z",
-		"agentVersion":     "0.1.0",
-		"uptime":           int64(3600),
-		"auditQueueDepth":  int64(5),
+		"phase":           "Healthy",
+		"lastHeartbeat":   "2025-10-23T10:00:00Z",
+		"agentVersion":    "0.1.0",
+		"uptime":          int64(3600),
+		"auditQueueDepth": int64(5),
 	}
 	unstructured.SetNestedMap(u.Object, status, "status")
 
@@ -56,8 +56,8 @@ func TestFromUnstructured(t *testing.T) {
 	if machine.Spec.BootstrapTokenRef != "token-123" {
 		t.Errorf("Spec.BootstrapTokenRef = %q, want %q", machine.Spec.BootstrapTokenRef, "token-123")
 	}
-	if machine.Status.Phase != "Ready" {
-		t.Errorf("Status.Phase = %q, want %q", machine.Status.Phase, "Ready")
+	if machine.Status.Phase != "Healthy" {
+		t.Errorf("Status.Phase = %q, want %q", machine.Status.Phase, "Healthy")
 	}
 	if machine.Status.AgentVersion != "0.1.0" {
 		t.Errorf("Status.AgentVersion = %q, want %q", machine.Status.AgentVersion, "0.1.0")
@@ -130,14 +130,14 @@ func TestToUnstructured(t *testing.T) {
 
 func TestStatusToMap(t *testing.T) {
 	status := MachineStatus{
-		Phase:           "Ready",
+		Phase:           "Healthy",
 		LastHeartbeat:   time.Date(2025, 10, 23, 10, 0, 0, 0, time.UTC),
 		AgentVersion:    "0.1.0",
 		Uptime:          3600,
 		AuditQueueDepth: 5,
 		Conditions: []Condition{
 			{
-				Type:               "Ready",
+				Type:               "Healthy",
 				Status:             "True",
 				LastTransitionTime: time.Date(2025, 10, 23, 9, 0, 0, 0, time.UTC),
 				Reason:             "AgentHealthy",
@@ -148,8 +148,8 @@ func TestStatusToMap(t *testing.T) {
 
 	statusMap := statusToMap(status)
 
-	if statusMap["phase"] != "Ready" {
-		t.Errorf("phase = %q, want %q", statusMap["phase"], "Ready")
+	if statusMap["phase"] != "Healthy" {
+		t.Errorf("phase = %q, want %q", statusMap["phase"], "Healthy")
 	}
 	if statusMap["agentVersion"] != "0.1.0" {
 		t.Errorf("agentVersion = %q, want %q", statusMap["agentVersion"], "0.1.0")
@@ -170,8 +170,8 @@ func TestStatusToMap(t *testing.T) {
 	}
 
 	cond := conditions[0].(map[string]interface{})
-	if cond["type"] != "Ready" {
-		t.Errorf("condition.type = %q, want %q", cond["type"], "Ready")
+	if cond["type"] != "Healthy" {
+		t.Errorf("condition.type = %q, want %q", cond["type"], "Healthy")
 	}
 	if cond["status"] != "True" {
 		t.Errorf("condition.status = %q, want %q", cond["status"], "True")

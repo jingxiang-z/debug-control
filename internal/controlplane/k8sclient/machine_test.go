@@ -30,7 +30,7 @@ func TestUpdateStatusCreatesMachineWhenMissing(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	status := MachineStatus{Phase: "Ready"}
+	status := MachineStatus{Phase: "Healthy"}
 
 	if err := client.UpdateStatus(ctx, "machine-1", status); err != nil {
 		t.Fatalf("UpdateStatus returned error: %v", err)
@@ -48,8 +48,8 @@ func TestUpdateStatusCreatesMachineWhenMissing(t *testing.T) {
 	if !found {
 		t.Fatalf("phase not set on status")
 	}
-	if phase != "Ready" {
-		t.Fatalf("expected phase Ready, got %s", phase)
+	if phase != "Healthy" {
+		t.Fatalf("expected phase Healthy, got %s", phase)
 	}
 }
 

@@ -11,15 +11,14 @@ spec:
     name: default-policy
   bootstrapTokenRef: "bootstrap-token-xyz"
 status:
-  phase: Ready
+  phase: Healthy
   agentVersion: "0.1.0"
   uptime: 86400
   auditQueueDepth: 0
   lastHeartbeat: "2025-10-23T10:00:00Z"
   conditions:
-    - type: Ready
+    - type: Healthy
       status: "True"
       lastTransitionTime: "2025-10-23T09:00:00Z"
       reason: AgentHealthy
       message: "Agent is healthy and responding to heartbeats"
-

@@ -73,10 +73,9 @@ message CancelReq { string request_id = 1; }
 // -------- Status (agent -> backend) --------
 message Status {
   string machine_id   = 1; // systemd machine-id (32 hex chars)
-  string health       = 2; // "READY" | "DEGRADED" | "STALE"
+  string health       = 2; // "HEALTHY" | "DEGRADED" | "UNHEALTHY"
   uint32 uptime_s     = 3;
   uint32 audit_q      = 4; // local flight-recorder backlog
   string note         = 5; // optional
   string agent_version = 6; // reported in heartbeat
 }
-

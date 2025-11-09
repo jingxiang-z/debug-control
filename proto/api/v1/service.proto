@@ -43,7 +43,7 @@ message GetMachineReq { string name = 1; }
 message Machine {
   string name = 1;
   map<string,string> labels = 2;
-  string status = 3;                 // "READY" | "DEGRADED" | "STALE" | "UNSEALED" | ...
+  string status = 3;                 // "Pending" | "Healthy" | "Degraded" | "Unhealthy" | "Offline"
   string policy_rev = 4;
   uint64 uptime_s = 5;
   google.protobuf.Timestamp last_seen = 6;

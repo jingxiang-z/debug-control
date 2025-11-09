@@ -487,15 +487,15 @@ func TestClientSendHeartbeatReportsState(t *testing.T) {
 
 	msg := <-msgCh
 	status := msg.GetStatus()
-	if status == nil || status.Health != "READY" {
-		t.Fatalf("expected READY health, got %+v", status)
+	if status == nil || status.Health != "HEALTHY" {
+		t.Fatalf("expected HEALTHY health, got %+v", status)
 	}
 	if status.AuditQ == 0 {
 		t.Fatal("expected non-zero audit queue depth in heartbeat")
 	}
 
 	client.mu.Lock()
-	client.connectionState = "DISCONNECTED"
+	client.connectionState = "RECONNECTING"
 	client.mu.Unlock()
 
 	go func() {
@@ -507,6 +507,21 @@ func TestClientSendHeartbeatReportsState(t *testing.T) {
 	status = (<-msgCh).GetStatus()
 	if status.Health != "DEGRADED" {
 		t.Fatalf("expected DEGRADED health, got %s", status.Health)
+	}
+
+	client.mu.Lock()
+	client.connectionState = "DISCONNECTED"
+	client.mu.Unlock()
+
+	go func() {
+		msgCh <- <-client.sendCh
+	}()
+	if err := client.sendHeartbeat(); err != nil {
+		t.Fatalf("sendHeartbeat unhealthy failed: %v", err)
+	}
+	status = (<-msgCh).GetStatus()
+	if status.Health != "UNHEALTHY" {
+		t.Fatalf("expected UNHEALTHY health, got %s", status.Health)
 	}
 }
 

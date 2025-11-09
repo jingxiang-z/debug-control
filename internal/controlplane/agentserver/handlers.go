@@ -70,12 +70,12 @@ func (s *Server) handleStatus(statusMsg *agentv1.Status, machineID string, peerA
 // mapHealthToPhase converts agent health string to Machine phase.
 func mapHealthToPhase(health string) string {
 	switch health {
-	case "READY":
-		return "Ready"
+	case "HEALTHY":
+		return "Healthy"
 	case "DEGRADED":
 		return "Degraded"
-	case "STALE":
-		return "Offline"
+	case "UNHEALTHY":
+		return "Unhealthy"
 	default:
 		return "Pending"
 	}

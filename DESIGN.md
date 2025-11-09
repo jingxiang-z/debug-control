@@ -427,7 +427,7 @@ Represents a registered agent and its runtime state.
 - `metadata.labels`: Key-value pairs for filtering and selection (e.g., `env=prod`, `region=us-west`)
 - `spec.bootstrapTokenRef`: Reference to the bootstrap token used during initial registration
 - `spec.policyRef`: Reference to the Policy CRD that applies to this machine (optional; defaults to cluster-wide policy)
-- `status.phase`: Current lifecycle state—"Pending", "Ready", "Degraded", or "Offline"
+- `status.phase`: Current lifecycle state—"Pending", "Healthy", "Degraded", "Unhealthy", or "Offline"
 - `status.lastHeartbeat`: Timestamp of the last successful heartbeat
 - `status.agentVersion`: Installed agent version string
 - `status.conditions[]`: Array of detailed status conditions for observability
@@ -706,4 +706,3 @@ CREATE TRIGGER audit_no_delete
 - Policy revisions are tracked in audit records for compliance
 - Emergency `emergencyLockdown` flag immediately denies all requests at control plane
 - Fail-closed: users without role assignments are denied by default
-

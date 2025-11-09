@@ -38,10 +38,13 @@ func (c *Client) sendHeartbeat() error {
 	// Get connection state
 	connState := c.GetConnectionState()
 
-	// Determine health based on connection state only
-	health := "READY"
-	if connState == "DISCONNECTED" || connState == "RECONNECTING" {
+	// Determine health based on connection state
+	health := "HEALTHY"
+	switch connState {
+	case "RECONNECTING":
 		health = "DEGRADED"
+	case "DISCONNECTED":
+		health = "UNHEALTHY"
 	}
 
 	status := &agentv1.Status{

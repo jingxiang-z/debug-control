@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"time"
 
+	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -46,6 +48,9 @@ func (s *Server) Stream(stream agentv1.DebugControlService_StreamServer) error {
 	// This ensures the agent is in the registry before any messages arrive
 	s.preRegisterConnection(machineID, peerAddr, sendCh, ctx, cancel)
 
+	// Make sure a Machine CR exists for this agent and mark it Pending until heartbeats arrive.
+	s.queueStatusUpdate(machineID, newPendingMachineStatus())
+
 	// Start goroutines for bidirectional communication
 	go s.runReceiveLoop(stream, machineID, peerAddr, sendCh, errCh)
 	go s.runSendLoop(stream, machineID, peerAddr, sendCh, ctx, errCh)
@@ -62,7 +67,10 @@ func (s *Server) Stream(stream agentv1.DebugControlService_StreamServer) error {
 	// Cleanup: cancel context and unregister agent
 	cancel()
 	// Only unregister if this stream still owns the connection
-	s.unregisterIfOwner(machineID, sendCh)
+	lastStatus, lastHeartbeat, wasOwner := s.unregisterIfOwner(machineID, sendCh)
+	if wasOwner {
+		s.queueStatusUpdate(machineID, newOfflineMachineStatus(lastStatus, lastHeartbeat))
+	}
 
 	s.logger.Info("agent stream closed", "peer", peerAddr, "machine", machineID, "err", streamErr)
 
@@ -159,4 +167,29 @@ func validateMachineID(machineID string) error {
 	}
 
 	return nil
+}
+
+func newPendingMachineStatus() k8sclient.MachineStatus {
+	return k8sclient.MachineStatus{
+		Phase: "Pending",
+	}
+}
+
+func newOfflineMachineStatus(lastStatus *agentv1.Status, lastHeartbeat time.Time) k8sclient.MachineStatus {
+	if lastHeartbeat.IsZero() {
+		lastHeartbeat = time.Now()
+	}
+
+	ms := k8sclient.MachineStatus{
+		Phase:         "Offline",
+		LastHeartbeat: lastHeartbeat,
+	}
+
+	if lastStatus != nil {
+		ms.AgentVersion = lastStatus.GetAgentVersion()
+		ms.Uptime = lastStatus.GetUptimeS()
+		ms.AuditQueueDepth = lastStatus.GetAuditQ()
+	}
+
+	return ms
 }

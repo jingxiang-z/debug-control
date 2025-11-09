@@ -117,7 +117,7 @@ Represents a registered agent/host.
 - `metadata.labels`: Filtering labels (e.g., `env=prod`, `region=us-west`)
 - `spec.bootstrapTokenRef`: Bootstrap token reference
 - `spec.policyRef`: Reference to the Policy CRD that applies to this machine (optional; defaults to cluster-wide policy)
-- `status.phase`: Pending/Ready/Degraded/Offline
+- `status.phase`: Pending/Healthy/Degraded/Unhealthy/Offline
 - `status.lastHeartbeat`, `status.agentVersion`, `status.conditions[]`
 
 ##### Policy CRD

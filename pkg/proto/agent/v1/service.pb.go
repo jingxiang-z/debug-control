@@ -557,7 +557,7 @@ type Status struct {
 	unknownFields protoimpl.UnknownFields
 
 	MachineId    string `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"` // systemd machine-id (32 hex chars)
-	Health       string `protobuf:"bytes,2,opt,name=health,proto3" json:"health,omitempty"`                        // "READY" | "DEGRADED" | "STALE"
+	Health       string `protobuf:"bytes,2,opt,name=health,proto3" json:"health,omitempty"`                        // "HEALTHY" | "DEGRADED" | "UNHEALTHY"
 	UptimeS      uint32 `protobuf:"varint,3,opt,name=uptime_s,json=uptimeS,proto3" json:"uptime_s,omitempty"`
 	AuditQ       uint32 `protobuf:"varint,4,opt,name=audit_q,json=auditQ,proto3" json:"audit_q,omitempty"`                  // local flight-recorder backlog
 	Note         string `protobuf:"bytes,5,opt,name=note,proto3" json:"note,omitempty"`                                     // optional

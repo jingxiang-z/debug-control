@@ -40,8 +40,9 @@ spec:
                   type: string
                   enum:
                     - Pending
-                    - Ready
+                    - Healthy
                     - Degraded
+                    - Unhealthy
                     - Offline
                   description: Current lifecycle state of the machine
                 lastHeartbeat:
@@ -90,4 +91,3 @@ spec:
         - name: Age
           type: date
           jsonPath: .metadata.creationTimestamp
-

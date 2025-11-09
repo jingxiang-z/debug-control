@@ -203,7 +203,7 @@ type Machine struct {
 
 	Name         string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Labels       map[string]string      `protobuf:"bytes,2,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
-	Status       string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"` // "READY" | "DEGRADED" | "STALE" | "UNSEALED" | ...
+	Status       string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"` // "Pending" | "Healthy" | "Degraded" | "Unhealthy" | "Offline"
 	PolicyRev    string                 `protobuf:"bytes,4,opt,name=policy_rev,json=policyRev,proto3" json:"policy_rev,omitempty"`
 	UptimeS      uint64                 `protobuf:"varint,5,opt,name=uptime_s,json=uptimeS,proto3" json:"uptime_s,omitempty"`
 	LastSeen     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=last_seen,json=lastSeen,proto3" json:"last_seen,omitempty"`

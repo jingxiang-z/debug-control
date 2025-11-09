@@ -69,10 +69,10 @@ func (s *Server) AgentsSnapshot() []AgentInfo {
 		snapshot = append(snapshot, AgentInfo{
 			Machine:      conn.machine,
 			PeerAddress:  conn.peerAddress,
-		ConnectedAt:  conn.connectedAt,
-		LastStatusAt: conn.lastStatusAt,
-		LastStatus:   conn.lastStatus,
-	})
+			ConnectedAt:  conn.connectedAt,
+			LastStatusAt: conn.lastStatusAt,
+			LastStatus:   conn.lastStatus,
+		})
 	}
 
 	return snapshot
@@ -140,12 +140,12 @@ func (s *Server) updateConnectionStatus(machineID string, statusMsg *agentv1.Sta
 }
 
 // unregisterIfOwner only unregisters the agent if the provided sendCh matches
-// the currently registered connection. This prevents race conditions when an agent
-// reconnects and the old stream tries to unregister after the new stream has already
-// registered.
-func (s *Server) unregisterIfOwner(machineID string, sendCh chan *agentv1.LinkMsg) {
+// the currently registered connection. It returns the last reported status and
+// heartbeat timestamp when the unregister succeeds so callers can react (e.g.,
+// by updating the Machine CR status).
+func (s *Server) unregisterIfOwner(machineID string, sendCh chan *agentv1.LinkMsg) (*agentv1.Status, time.Time, bool) {
 	if machineID == "" {
-		return
+		return nil, time.Time{}, false
 	}
 
 	s.mu.Lock()
@@ -159,10 +159,13 @@ func (s *Server) unregisterIfOwner(machineID string, sendCh chan *agentv1.LinkMs
 		}
 		delete(s.agents, machineID)
 		s.logger.Info("agent unregistered", "machine", machineID)
+		return conn.lastStatus, conn.lastStatusAt, true
 	} else if ok {
 		// Connection has been replaced by a newer stream
 		s.logger.Debug("skipping unregister - connection replaced", "machine", machineID)
 	}
+
+	return nil, time.Time{}, false
 }
 
 // unregister removes an agent from the registry (used for forced cleanup)
