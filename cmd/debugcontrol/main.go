@@ -11,8 +11,12 @@ import (
 	"time"
 
 	"github.com/jingxiang-z/debug-control/internal/controlplane/agentserver"
+	"github.com/jingxiang-z/debug-control/internal/controlplane/apiserver"
+	"github.com/jingxiang-z/debug-control/internal/controlplane/dispatcher"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
+	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/reflection"
 )
 
 func main() {
@@ -30,7 +34,17 @@ func main() {
 		Logger: logger,
 	})
 
+	dispatch := dispatcher.New(agentServer, logger)
+	agentServer.SetMessageHandler(dispatch)
+
+	apiServer := apiserver.New(apiserver.Config{
+		Logger:     logger,
+		Dispatcher: dispatch,
+	})
+
 	agentv1.RegisterDebugControlServiceServer(grpcServer, agentServer)
+	apiv1.RegisterDebugAPIServiceServer(grpcServer, apiServer)
+	reflection.Register(grpcServer)
 
 	listener, err := net.Listen("tcp", *listenAddr)
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
+	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
 	"google.golang.org/grpc/peer"
 )
 
@@ -28,6 +29,16 @@ type Config struct {
 	Logger *slog.Logger
 }
 
+// MessageHandler receives events emitted by connected agents.
+type MessageHandler interface {
+	HandleAgentAck(machineID string, ack *commonv1.Ack)
+	HandleAgentCtrlError(machineID string, ctrlErr *commonv1.CtrlError)
+	HandleExecChunk(machineID string, chunk *commonv1.ExecChunk)
+	HandleExecTrailer(machineID string, trailer *commonv1.ExecTrailer)
+	HandleLogChunk(machineID string, chunk *commonv1.LogChunk)
+	HandleLogTrailer(machineID string, trailer *commonv1.LogTrailer)
+}
+
 // Server implements the agent.v1.DebugControlService gRPC service.
 type Server struct {
 	agentv1.UnimplementedDebugControlServiceServer
@@ -36,6 +47,9 @@ type Server struct {
 
 	mu     sync.RWMutex
 	agents map[string]*agentConnection
+
+	handlerMu sync.RWMutex
+	handler   MessageHandler
 }
 
 // agentConnection represents a connected agent stream.
@@ -71,4 +85,17 @@ func peerAddress(ctx context.Context) string {
 		return p.Addr.String()
 	}
 	return "unknown"
+}
+
+// SetMessageHandler sets the handler that receives agent events.
+func (s *Server) SetMessageHandler(handler MessageHandler) {
+	s.handlerMu.Lock()
+	defer s.handlerMu.Unlock()
+	s.handler = handler
+}
+
+func (s *Server) getHandler() MessageHandler {
+	s.handlerMu.RLock()
+	defer s.handlerMu.RUnlock()
+	return s.handler
 }

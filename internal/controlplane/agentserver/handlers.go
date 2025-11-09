@@ -62,7 +62,9 @@ func (s *Server) handleAck(ack *commonv1.Ack, machineID string) error {
 		"ok", ack.GetOk(),
 		"reason", ack.GetReason(),
 	)
-	// TODO: Route ack to waiting dispatcher
+	if h := s.getHandler(); h != nil {
+		h.HandleAgentAck(machineID, ack)
+	}
 	return nil
 }
 
@@ -73,7 +75,9 @@ func (s *Server) handleCtrlError(ctrlErr *commonv1.CtrlError, machineID string) 
 		"code", ctrlErr.GetCode().String(),
 		"message", ctrlErr.GetMessage(),
 	)
-	// TODO: Route error to waiting dispatcher
+	if h := s.getHandler(); h != nil {
+		h.HandleAgentCtrlError(machineID, ctrlErr)
+	}
 	return nil
 }
 
@@ -86,7 +90,9 @@ func (s *Server) handleExecChunk(chunk *commonv1.ExecChunk, machineID string) er
 		"seq", chunk.GetSeq(),
 		"bytes", len(chunk.GetData()),
 	)
-	// TODO: Route chunk to waiting dispatcher
+	if h := s.getHandler(); h != nil {
+		h.HandleExecChunk(machineID, chunk)
+	}
 	return nil
 }
 
@@ -98,7 +104,9 @@ func (s *Server) handleExecTrailer(trailer *commonv1.ExecTrailer, machineID stri
 		"exit_code", trailer.GetExitCode(),
 		"note", trailer.GetNote(),
 	)
-	// TODO: Route trailer to waiting dispatcher
+	if h := s.getHandler(); h != nil {
+		h.HandleExecTrailer(machineID, trailer)
+	}
 	return nil
 }
 
@@ -110,7 +118,9 @@ func (s *Server) handleLogChunk(chunk *commonv1.LogChunk, machineID string) erro
 		"seq", chunk.GetSeq(),
 		"bytes", len(chunk.GetData()),
 	)
-	// TODO: Route chunk to waiting dispatcher
+	if h := s.getHandler(); h != nil {
+		h.HandleLogChunk(machineID, chunk)
+	}
 	return nil
 }
 
@@ -122,6 +132,8 @@ func (s *Server) handleLogTrailer(trailer *commonv1.LogTrailer, machineID string
 		"bytes_sent", trailer.GetBytesSent(),
 		"reason", trailer.GetEndedReason(),
 	)
-	// TODO: Route trailer to waiting dispatcher
+	if h := s.getHandler(); h != nil {
+		h.HandleLogTrailer(machineID, trailer)
+	}
 	return nil
 }
