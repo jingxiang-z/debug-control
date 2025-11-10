@@ -1,12 +1,14 @@
 package dispatcher
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"sync"
 
 	"github.com/google/uuid"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/agentserver"
+	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
@@ -17,6 +19,11 @@ import (
 // AgentSender is implemented by types that can send messages to connected agents.
 type AgentSender interface {
 	SendToAgent(machine string, msg *agentv1.LinkMsg) error
+}
+
+// PolicyResolver fetches policies associated with machines.
+type PolicyResolver interface {
+	PolicyForMachine(ctx context.Context, machineID string) (*k8sclient.Policy, error)
 }
 
 // Event represents a response emitted by an agent for a specific request.
@@ -49,27 +56,37 @@ type requestState struct {
 
 // Dispatcher routes CLI requests to connected agents and funnels agent responses back.
 type Dispatcher struct {
-	logger      *slog.Logger
-	agentSender AgentSender
+	logger         *slog.Logger
+	agentSender    AgentSender
+	policyResolver PolicyResolver
 
 	mu       sync.RWMutex
 	requests map[string]*requestState
 }
 
-// New creates a Dispatcher wired to the provided AgentSender (typically agentserver.Server).
-func New(agentSender AgentSender, logger *slog.Logger) *Dispatcher {
+// Config encapsulates Dispatcher dependencies.
+type Config struct {
+	AgentSender    AgentSender
+	PolicyResolver PolicyResolver
+	Logger         *slog.Logger
+}
+
+// New creates a Dispatcher wired to the provided dependencies (typically agentserver.Server).
+func New(cfg Config) *Dispatcher {
+	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return &Dispatcher{
-		logger:      logger.With("component", "dispatcher"),
-		agentSender: agentSender,
-		requests:    make(map[string]*requestState),
+		logger:         logger.With("component", "dispatcher"),
+		agentSender:    cfg.AgentSender,
+		policyResolver: cfg.PolicyResolver,
+		requests:       make(map[string]*requestState),
 	}
 }
 
 // DispatchExec sends an Exec request to the target agent and returns a handle for streaming responses.
-func (d *Dispatcher) DispatchExec(req *apiv1.ExecCommandReq) (*StreamHandle, error) {
+func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq) (*StreamHandle, error) {
 	if req.GetMachineId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "machine_id is required")
 	}
@@ -80,6 +97,11 @@ func (d *Dispatcher) DispatchExec(req *apiv1.ExecCommandReq) (*StreamHandle, err
 	requestID := req.GetRequestId()
 	if requestID == "" {
 		requestID = uuid.NewString()
+	}
+
+	policyRevision, err := d.resolvePolicyRevision(ctx, req.GetMachineId())
+	if err != nil {
+		return nil, err
 	}
 
 	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindExec)
@@ -96,6 +118,7 @@ func (d *Dispatcher) DispatchExec(req *apiv1.ExecCommandReq) (*StreamHandle, err
 				Args:           req.GetArgs(),
 				TimeoutSec:     req.GetTimeoutSec(),
 				MaxOutputBytes: req.GetMaxOutputBytes(),
+				PolicyRevision: policyRevision,
 			},
 		},
 	}
@@ -112,7 +135,7 @@ func (d *Dispatcher) DispatchExec(req *apiv1.ExecCommandReq) (*StreamHandle, err
 }
 
 // DispatchLogs sends a Logs request to the target agent and returns a streaming handle.
-func (d *Dispatcher) DispatchLogs(req *apiv1.LogsReq) (*StreamHandle, error) {
+func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq) (*StreamHandle, error) {
 	if req.GetMachineId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "machine_id is required")
 	}
@@ -131,6 +154,11 @@ func (d *Dispatcher) DispatchLogs(req *apiv1.LogsReq) (*StreamHandle, error) {
 		requestID = uuid.NewString()
 	}
 
+	policyRevision, err := d.resolvePolicyRevision(ctx, req.GetMachineId())
+	if err != nil {
+		return nil, err
+	}
+
 	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindLogs)
 	if err != nil {
 		return nil, err
@@ -139,13 +167,14 @@ func (d *Dispatcher) DispatchLogs(req *apiv1.LogsReq) (*StreamHandle, error) {
 	msg := &agentv1.LinkMsg{
 		Kind: &agentv1.LinkMsg_LogReq{
 			LogReq: &agentv1.LogReq{
-				RequestId:    requestID,
-				MachineId:    req.GetMachineId(),
-				TailLines:    req.GetTailLines(),
-				SinceUnixMs:  req.GetSinceUnixMs(),
-				Follow:       req.GetFollow(),
-				MaxDurationS: req.GetMaxDurationS(),
-				MaxBytes:     req.GetMaxBytes(),
+				RequestId:      requestID,
+				MachineId:      req.GetMachineId(),
+				TailLines:      req.GetTailLines(),
+				SinceUnixMs:    req.GetSinceUnixMs(),
+				Follow:         req.GetFollow(),
+				MaxDurationS:   req.GetMaxDurationS(),
+				MaxBytes:       req.GetMaxBytes(),
+				PolicyRevision: policyRevision,
 			},
 		},
 	}
@@ -217,6 +246,18 @@ func (d *Dispatcher) getRequest(requestID string) *requestState {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return d.requests[requestID]
+}
+
+func (d *Dispatcher) resolvePolicyRevision(ctx context.Context, machineID string) (string, error) {
+	if d.policyResolver == nil {
+		return "", nil
+	}
+	policy, err := d.policyResolver.PolicyForMachine(ctx, machineID)
+	if err != nil {
+		d.logger.Error("failed to resolve policy for machine", "machine", machineID, "error", err)
+		return "", status.Errorf(codes.FailedPrecondition, "failed to resolve policy for machine %s: %v", machineID, err)
+	}
+	return policy.Spec.Revision, nil
 }
 
 func (d *Dispatcher) finishRequest(requestID string) {

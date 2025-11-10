@@ -96,3 +96,11 @@ func (c *Client) Machines() MachineClient {
 		logger:        c.logger.With("resource", "machines"),
 	}
 }
+
+// Policies returns a client for Policy CRD operations.
+func (c *Client) Policies() PolicyClient {
+	return &policyClient{
+		dynamicClient: c.dynamicClient,
+		logger:        c.logger.With("resource", "policies"),
+	}
+}

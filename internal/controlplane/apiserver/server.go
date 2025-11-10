@@ -120,7 +120,7 @@ func (s *Server) Exec(req *apiv1.ExecCommandReq, stream apiv1.DebugAPIService_Ex
 		return err
 	}
 
-	handle, err := s.dispatcher.DispatchExec(req)
+	handle, err := s.dispatcher.DispatchExec(stream.Context(), req)
 	if err != nil {
 		return err
 	}
@@ -166,7 +166,7 @@ func (s *Server) Logs(req *apiv1.LogsReq, stream apiv1.DebugAPIService_LogsServe
 		return err
 	}
 
-	handle, err := s.dispatcher.DispatchLogs(req)
+	handle, err := s.dispatcher.DispatchLogs(stream.Context(), req)
 	if err != nil {
 		return err
 	}

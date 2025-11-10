@@ -33,7 +33,10 @@ func (f *fakeAgentSender) SendToAgent(machine string, msg *agentv1.LinkMsg) erro
 
 func newTestDispatcher(sender AgentSender) *Dispatcher {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-	return New(sender, logger)
+	return New(Config{
+		AgentSender: sender,
+		Logger:      logger,
+	})
 }
 
 func TestDispatcherExecHappyPath(t *testing.T) {
@@ -46,7 +49,7 @@ func TestDispatcherExecHappyPath(t *testing.T) {
 		Args:      []string{"hello"},
 	}
 
-	handle, err := d.DispatchExec(req)
+	handle, err := d.DispatchExec(context.Background(), req)
 	if err != nil {
 		t.Fatalf("DispatchExec failed: %v", err)
 	}
@@ -125,7 +128,7 @@ func TestDispatcherExecAckFailure(t *testing.T) {
 		MachineId: "machine-1",
 		Command:   "uname",
 	}
-	handle, err := d.DispatchExec(req)
+	handle, err := d.DispatchExec(context.Background(), req)
 	if err != nil {
 		t.Fatalf("DispatchExec failed: %v", err)
 	}
@@ -157,7 +160,7 @@ func TestDispatcherCancel(t *testing.T) {
 		MachineId: "machine-1",
 		Source:    &apiv1.LogsReq_FilePath{FilePath: "/var/log/syslog"},
 	}
-	handle, err := d.DispatchLogs(req)
+	handle, err := d.DispatchLogs(context.Background(), req)
 	if err != nil {
 		t.Fatalf("DispatchLogs failed: %v", err)
 	}

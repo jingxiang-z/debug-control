@@ -69,6 +69,9 @@ For more details, see the complete [Technical Design](DESIGN.md) and [Requiremen
     ```bash
     # Placeholder for Helm or Kustomize instructions
     helm install debugcontrol ./deploy/helm
+
+    # Or run the binary directly while developing:
+    ./debugcontrol -kubeconfig ~/.kube/config -default-policy default-policy
     ```
 
 2.  **Install the Agent (`debugd`)**:
@@ -144,4 +147,3 @@ Contributions are welcome! Please feel free to open an issue or submit a pull re
 ## License
 
 Distributed under the Apache 2.0 License. See `LICENSE` for more information.
-

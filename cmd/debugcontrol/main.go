@@ -14,6 +14,7 @@ import (
 	"github.com/jingxiang-z/debug-control/internal/controlplane/apiserver"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/dispatcher"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
+	"github.com/jingxiang-z/debug-control/internal/controlplane/policy"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
 	"google.golang.org/grpc"
@@ -22,8 +23,9 @@ import (
 
 func main() {
 	var (
-		listenAddr = flag.String("listen", ":8443", "gRPC listen address for agent connections")
-		kubeconfig = flag.String("kubeconfig", "", "Path to kubeconfig file (defaults to in-cluster config or ~/.kube/config)")
+		listenAddr    = flag.String("listen", ":8443", "gRPC listen address for agent connections")
+		kubeconfig    = flag.String("kubeconfig", "", "Path to kubeconfig file (defaults to in-cluster config or ~/.kube/config)")
+		defaultPolicy = flag.String("default-policy", "default-policy", "Name of the default Policy CR to use when a machine omits spec.policyRef")
 	)
 
 	flag.Parse()
@@ -41,6 +43,18 @@ func main() {
 		os.Exit(1)
 	}
 	machineClient := k8sClient.Machines()
+	policyClient := k8sClient.Policies()
+
+	policyEval, err := policy.New(policy.Config{
+		MachineClient:     machineClient,
+		PolicyClient:      policyClient,
+		DefaultPolicyName: *defaultPolicy,
+		Logger:            logger,
+	})
+	if err != nil {
+		logger.Error("failed to initialize policy evaluator", "error", err)
+		os.Exit(1)
+	}
 
 	grpcServer := grpc.NewServer()
 	agentServer := agentserver.New(agentserver.Config{
@@ -48,7 +62,11 @@ func main() {
 		MachineClient: machineClient,
 	})
 
-	dispatch := dispatcher.New(agentServer, logger)
+	dispatch := dispatcher.New(dispatcher.Config{
+		AgentSender:    agentServer,
+		PolicyResolver: policyEval,
+		Logger:         logger,
+	})
 	agentServer.SetMessageHandler(dispatch)
 
 	apiServer := apiserver.New(apiserver.Config{
