@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/agentserver"
+	"github.com/jingxiang-z/debug-control/internal/controlplane/auditlog"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
@@ -24,6 +27,12 @@ type AgentSender interface {
 // PolicyResolver fetches policies associated with machines.
 type PolicyResolver interface {
 	PolicyForMachine(ctx context.Context, machineID string) (*k8sclient.Policy, error)
+}
+
+// AuditSink persists completed request metadata.
+type AuditSink interface {
+	RecordExec(ctx context.Context, rec auditlog.ExecRecord) error
+	RecordLog(ctx context.Context, rec auditlog.LogRecord) error
 }
 
 // Event represents a response emitted by an agent for a specific request.
@@ -48,10 +57,33 @@ const (
 	requestKindLogs
 )
 
+const (
+	auditActorUnknown = "unknown"
+	auditWriteTimeout = 5 * time.Second
+)
+
 type requestState struct {
 	kind      requestKind
 	machineID string
 	events    chan Event
+	metadata  auditMetadata
+}
+
+type auditMetadata struct {
+	machine        string
+	actor          string
+	command        string
+	args           []string
+	logSource      string
+	policyRevision string
+}
+
+func (m auditMetadata) clone() auditMetadata {
+	clone := m
+	if m.args != nil {
+		clone.args = append([]string(nil), m.args...)
+	}
+	return clone
 }
 
 // Dispatcher routes CLI requests to connected agents and funnels agent responses back.
@@ -59,6 +91,7 @@ type Dispatcher struct {
 	logger         *slog.Logger
 	agentSender    AgentSender
 	policyResolver PolicyResolver
+	auditSink      AuditSink
 
 	mu       sync.RWMutex
 	requests map[string]*requestState
@@ -68,6 +101,7 @@ type Dispatcher struct {
 type Config struct {
 	AgentSender    AgentSender
 	PolicyResolver PolicyResolver
+	AuditSink      AuditSink
 	Logger         *slog.Logger
 }
 
@@ -81,6 +115,7 @@ func New(cfg Config) *Dispatcher {
 		logger:         logger.With("component", "dispatcher"),
 		agentSender:    cfg.AgentSender,
 		policyResolver: cfg.PolicyResolver,
+		auditSink:      cfg.AuditSink,
 		requests:       make(map[string]*requestState),
 	}
 }
@@ -104,7 +139,14 @@ func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq
 		return nil, err
 	}
 
-	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindExec)
+	meta := auditMetadata{
+		actor:          actorFromContext(ctx),
+		command:        req.GetCommand(),
+		args:           copyStrings(req.GetArgs()),
+		policyRevision: policyRevision,
+	}
+
+	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindExec, meta)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +201,20 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq) (*Str
 		return nil, err
 	}
 
-	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindLogs)
+	source := ""
+	if hasFile {
+		source = "file:" + req.GetFilePath()
+	} else {
+		source = "journal:" + req.GetJournalUnit()
+	}
+
+	meta := auditMetadata{
+		actor:          actorFromContext(ctx),
+		logSource:      source,
+		policyRevision: policyRevision,
+	}
+
+	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindLogs, meta)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +280,7 @@ func (d *Dispatcher) AbortRequest(requestID string, err error) {
 	d.failRequest(requestID, err)
 }
 
-func (d *Dispatcher) registerRequest(requestID, machineID string, kind requestKind) (*requestState, error) {
+func (d *Dispatcher) registerRequest(requestID, machineID string, kind requestKind, metadata auditMetadata) (*requestState, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -233,10 +288,13 @@ func (d *Dispatcher) registerRequest(requestID, machineID string, kind requestKi
 		return nil, status.Errorf(codes.AlreadyExists, "request %q already active", requestID)
 	}
 
+	metadata.machine = machineID
+
 	state := &requestState{
 		kind:      kind,
 		machineID: machineID,
 		events:    make(chan Event, 32),
+		metadata:  metadata,
 	}
 	d.requests[requestID] = state
 	return state, nil
@@ -246,6 +304,22 @@ func (d *Dispatcher) getRequest(requestID string) *requestState {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return d.requests[requestID]
+}
+
+func (d *Dispatcher) getMetadata(requestID string) (auditMetadata, bool) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+
+	state, ok := d.requests[requestID]
+	if !ok {
+		return auditMetadata{}, false
+	}
+
+	meta := state.metadata.clone()
+	if meta.machine == "" {
+		meta.machine = state.machineID
+	}
+	return meta, true
 }
 
 func (d *Dispatcher) resolvePolicyRevision(ctx context.Context, machineID string) (string, error) {
@@ -332,6 +406,7 @@ func (d *Dispatcher) HandleExecTrailer(machineID string, trailer *commonv1.ExecT
 	if trailer == nil {
 		return
 	}
+	d.recordExecAudit(trailer)
 	d.deliverEvent(trailer.GetRequestId(), Event{ExecTrailer: trailer}, true)
 }
 
@@ -348,8 +423,182 @@ func (d *Dispatcher) HandleLogTrailer(machineID string, trailer *commonv1.LogTra
 	if trailer == nil {
 		return
 	}
+	d.recordLogAudit(trailer)
 	d.deliverEvent(trailer.GetRequestId(), Event{LogTrailer: trailer}, true)
 }
 
 // Ensure Dispatcher implements the agentserver.MessageHandler interface.
 var _ agentserver.MessageHandler = (*Dispatcher)(nil)
+
+func (d *Dispatcher) recordExecAudit(trailer *commonv1.ExecTrailer) {
+	if d.auditSink == nil || trailer == nil {
+		return
+	}
+
+	meta, ok := d.getMetadata(trailer.GetRequestId())
+	if !ok {
+		d.logger.Warn("missing metadata for exec audit", "request_id", trailer.GetRequestId())
+		return
+	}
+
+	policyRev := firstNonEmpty(trailer.GetPolicyRev(), meta.policyRevision)
+	if policyRev == "" {
+		policyRev = "unknown"
+	}
+
+	start := unixMillisOrNow(trailer.GetStartUnixMs())
+	end := unixMillisOrNow(trailer.GetEndUnixMs())
+	if end.Before(start) {
+		end = start
+	}
+
+	rec := auditlog.ExecRecord{
+		Actor:            nonEmpty(meta.actor, auditActorUnknown),
+		Machine:          nonEmpty(meta.machine, "unknown"),
+		Command:          meta.command,
+		Args:             meta.args,
+		PolicyRevision:   policyRev,
+		Result:           normalizeExecResult(trailer.GetNote()),
+		ExitCode:         trailer.GetExitCode(),
+		BytesTransferred: clampUintToInt(trailer.GetBytesStdout() + trailer.GetBytesStderr()),
+		StartTime:        start,
+		EndTime:          end,
+		RecordedAt:       time.Now().UTC(),
+		RequestID:        trailer.GetRequestId(),
+	}
+
+	d.writeExecAudit(rec)
+}
+
+func (d *Dispatcher) recordLogAudit(trailer *commonv1.LogTrailer) {
+	if d.auditSink == nil || trailer == nil {
+		return
+	}
+
+	meta, ok := d.getMetadata(trailer.GetRequestId())
+	if !ok {
+		d.logger.Warn("missing metadata for log audit", "request_id", trailer.GetRequestId())
+		return
+	}
+
+	policyRev := firstNonEmpty(trailer.GetPolicyRev(), meta.policyRevision)
+	if policyRev == "" {
+		policyRev = "unknown"
+	}
+
+	start := unixMillisOrNow(trailer.GetStartUnixMs())
+	end := unixMillisOrNow(trailer.GetEndUnixMs())
+	if end.Before(start) {
+		end = start
+	}
+
+	rec := auditlog.LogRecord{
+		Actor:            nonEmpty(meta.actor, auditActorUnknown),
+		Machine:          nonEmpty(meta.machine, "unknown"),
+		Source:           nonEmpty(meta.logSource, "unknown"),
+		PolicyRevision:   policyRev,
+		Result:           normalizeLogResult(trailer.GetEndedReason()),
+		BytesTransferred: clampUintToInt(trailer.GetBytesSent()),
+		StartTime:        start,
+		EndTime:          end,
+		RecordedAt:       time.Now().UTC(),
+		RequestID:        trailer.GetRequestId(),
+	}
+
+	d.writeLogAudit(rec)
+}
+
+func (d *Dispatcher) writeExecAudit(rec auditlog.ExecRecord) {
+	if d.auditSink == nil {
+		return
+	}
+	go d.persistAudit(func(ctx context.Context) error {
+		return d.auditSink.RecordExec(ctx, rec)
+	}, rec.RequestID, "exec")
+}
+
+func (d *Dispatcher) writeLogAudit(rec auditlog.LogRecord) {
+	if d.auditSink == nil {
+		return
+	}
+	go d.persistAudit(func(ctx context.Context) error {
+		return d.auditSink.RecordLog(ctx, rec)
+	}, rec.RequestID, "logs")
+}
+
+func (d *Dispatcher) persistAudit(write func(ctx context.Context) error, requestID, action string) {
+	ctx, cancel := context.WithTimeout(context.Background(), auditWriteTimeout)
+	defer cancel()
+	if err := write(ctx); err != nil {
+		d.logger.Warn("failed to persist audit record",
+			"request_id", requestID,
+			"action", action,
+			"error", err,
+		)
+	}
+}
+
+func actorFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return auditActorUnknown
+	}
+	if actor, ok := ctx.Value(actorContextKey{}).(string); ok && actor != "" {
+		return actor
+	}
+	return auditActorUnknown
+}
+
+type actorContextKey struct{}
+
+func copyStrings(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]string, len(in))
+	copy(out, in)
+	return out
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func nonEmpty(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
+}
+
+func unixMillisOrNow(ms int64) time.Time {
+	if ms <= 0 {
+		return time.Now().UTC()
+	}
+	return time.UnixMilli(ms).UTC()
+}
+
+func normalizeExecResult(note string) string {
+	if note == "" {
+		return "ok"
+	}
+	return note
+}
+
+func normalizeLogResult(reason string) string {
+	if reason == "" {
+		return "ok"
+	}
+	return reason
+}
+
+func clampUintToInt(value uint64) int64 {
+	if value > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(value)
+}

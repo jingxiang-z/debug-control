@@ -71,7 +71,8 @@ For more details, see the complete [Technical Design](DESIGN.md) and [Requiremen
     helm install debugcontrol ./deploy/helm
 
     # Or run the binary directly while developing:
-    ./debugcontrol -kubeconfig ~/.kube/config -default-policy default-policy
+    ./debugcontrol -kubeconfig ~/.kube/config -default-policy default-policy \
+      -audit-dsn postgres://postgres@localhost:5432/debugcontrol?sslmode=disable
     ```
 
 2.  **Install the Agent (`debugd`)**:

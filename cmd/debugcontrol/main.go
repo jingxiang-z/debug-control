@@ -12,6 +12,7 @@ import (
 
 	"github.com/jingxiang-z/debug-control/internal/controlplane/agentserver"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/apiserver"
+	"github.com/jingxiang-z/debug-control/internal/controlplane/auditlog"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/dispatcher"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/policy"
@@ -26,6 +27,7 @@ func main() {
 		listenAddr    = flag.String("listen", ":8443", "gRPC listen address for agent connections")
 		kubeconfig    = flag.String("kubeconfig", "", "Path to kubeconfig file (defaults to in-cluster config or ~/.kube/config)")
 		defaultPolicy = flag.String("default-policy", "default-policy", "Name of the default Policy CR to use when a machine omits spec.policyRef")
+		auditDSN      = flag.String("audit-dsn", "postgres://postgres@localhost:5432/debugcontrol?sslmode=disable", "PostgreSQL DSN for audit log storage (empty to disable)")
 	)
 
 	flag.Parse()
@@ -56,6 +58,25 @@ func main() {
 		os.Exit(1)
 	}
 
+	var auditStore *auditlog.Store
+	if *auditDSN != "" {
+		storeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		auditStore, err = auditlog.NewPostgresStore(storeCtx, auditlog.Config{
+			DSN:             *auditDSN,
+			MaxOpenConns:    10,
+			MaxIdleConns:    5,
+			ConnMaxLifetime: 5 * time.Minute,
+		})
+		if err != nil {
+			logger.Error("failed to initialize audit store", "error", err)
+			os.Exit(1)
+		}
+		defer auditStore.Close()
+	} else {
+		logger.Warn("audit storage disabled (no audit DSN provided)")
+	}
+
 	grpcServer := grpc.NewServer()
 	agentServer := agentserver.New(agentserver.Config{
 		Logger:        logger,
@@ -65,6 +86,7 @@ func main() {
 	dispatch := dispatcher.New(dispatcher.Config{
 		AgentSender:    agentServer,
 		PolicyResolver: policyEval,
+		AuditSink:      auditStore,
 		Logger:         logger,
 	})
 	agentServer.SetMessageHandler(dispatch)

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jingxiang-z/debug-control/internal/controlplane/auditlog"
+	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
 	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
 	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
 	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
@@ -181,4 +183,133 @@ func TestDispatcherCancel(t *testing.T) {
 	if sender.sent[1].GetCancelReq() == nil {
 		t.Fatalf("expected second message to be cancel request")
 	}
+}
+
+func TestDispatcherRecordsExecAudit(t *testing.T) {
+	sender := &fakeAgentSender{}
+	sink := newCapturingAuditSink()
+	d := newTestDispatcher(sender)
+	d.auditSink = sink
+	d.policyResolver = &staticPolicyResolver{
+		policy: &k8sclient.Policy{Spec: k8sclient.PolicySpec{Revision: "rev-exec"}},
+	}
+
+	req := &apiv1.ExecCommandReq{
+		MachineId: "machine-a",
+		Command:   "uname",
+		Args:      []string{"-a"},
+	}
+
+	handle, err := d.DispatchExec(context.Background(), req)
+	if err != nil {
+		t.Fatalf("DispatchExec failed: %v", err)
+	}
+
+	d.HandleExecTrailer("machine-a", &commonv1.ExecTrailer{
+		RequestId:    handle.RequestID,
+		ExitCode:     0,
+		BytesStdout:  128,
+		BytesStderr:  2,
+		StartUnixMs:  1_000,
+		EndUnixMs:    2_000,
+		PolicyRev:    "",
+		Note:         "",
+		ResolvedPath: "/usr/bin/uname",
+	})
+
+	select {
+	case rec := <-sink.execCh:
+		if rec.PolicyRevision != "rev-exec" {
+			t.Fatalf("expected policy rev rev-exec, got %s", rec.PolicyRevision)
+		}
+		if rec.Command != "uname" {
+			t.Fatalf("expected command to be uname, got %s", rec.Command)
+		}
+		if rec.Machine != "machine-a" {
+			t.Fatalf("expected machine-a, got %s", rec.Machine)
+		}
+		if rec.BytesTransferred != 130 {
+			t.Fatalf("expected 130 bytes, got %d", rec.BytesTransferred)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for exec audit record")
+	}
+}
+
+func TestDispatcherRecordsLogAudit(t *testing.T) {
+	sender := &fakeAgentSender{}
+	sink := newCapturingAuditSink()
+	d := newTestDispatcher(sender)
+	d.auditSink = sink
+	d.policyResolver = &staticPolicyResolver{
+		policy: &k8sclient.Policy{Spec: k8sclient.PolicySpec{Revision: "rev-logs"}},
+	}
+
+	req := &apiv1.LogsReq{
+		MachineId: "machine-b",
+		Source:    &apiv1.LogsReq_FilePath{FilePath: "/var/log/syslog"},
+	}
+
+	handle, err := d.DispatchLogs(context.Background(), req)
+	if err != nil {
+		t.Fatalf("DispatchLogs failed: %v", err)
+	}
+
+	d.HandleLogTrailer("machine-b", &commonv1.LogTrailer{
+		RequestId:   handle.RequestID,
+		BytesSent:   2048,
+		EndedReason: "",
+		StartUnixMs: 500,
+		EndUnixMs:   1500,
+		PolicyRev:   "",
+	})
+
+	select {
+	case rec := <-sink.logCh:
+		if rec.PolicyRevision != "rev-logs" {
+			t.Fatalf("expected policy rev rev-logs, got %s", rec.PolicyRevision)
+		}
+		if rec.Source != "file:/var/log/syslog" {
+			t.Fatalf("expected file source, got %s", rec.Source)
+		}
+		if rec.Result != "ok" {
+			t.Fatalf("expected ok result, got %s", rec.Result)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for log audit record")
+	}
+}
+
+type capturingAuditSink struct {
+	execCh chan auditlog.ExecRecord
+	logCh  chan auditlog.LogRecord
+}
+
+func newCapturingAuditSink() *capturingAuditSink {
+	return &capturingAuditSink{
+		execCh: make(chan auditlog.ExecRecord, 1),
+		logCh:  make(chan auditlog.LogRecord, 1),
+	}
+}
+
+func (c *capturingAuditSink) RecordExec(ctx context.Context, rec auditlog.ExecRecord) error {
+	c.execCh <- rec
+	return nil
+}
+
+func (c *capturingAuditSink) RecordLog(ctx context.Context, rec auditlog.LogRecord) error {
+	c.logCh <- rec
+	return nil
+}
+
+type staticPolicyResolver struct {
+	policy *k8sclient.Policy
+	err    error
+}
+
+func (s *staticPolicyResolver) PolicyForMachine(ctx context.Context, machineID string) (*k8sclient.Policy, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.policy, nil
 }
