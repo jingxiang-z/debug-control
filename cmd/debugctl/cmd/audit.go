@@ -5,6 +5,8 @@ import (
 
 	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
 	"github.com/spf13/cobra"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func newAuditCmd() *cobra.Command {
@@ -48,6 +50,9 @@ func newAuditListCmd() *cobra.Command {
 
 			resp, err := client.ListAudits(ctx, req)
 			if err != nil {
+				if status.Code(err) == codes.Unimplemented {
+					return fmt.Errorf("audit API not available on this control plane yet")
+				}
 				return err
 			}
 

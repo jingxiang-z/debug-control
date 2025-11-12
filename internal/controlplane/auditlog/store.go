@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -20,6 +21,37 @@ type Config struct {
 // Store persists audit records to PostgreSQL.
 type Store struct {
 	db *sql.DB
+}
+
+// ListParams controls filtering and pagination of audit records.
+type ListParams struct {
+	Actor   string
+	Machine string
+	Action  string
+	Limit   int
+	Offset  int
+}
+
+// AuditEntry represents a persisted audit record row.
+type AuditEntry struct {
+	ID                string
+	Actor             string
+	Machine           string
+	Action            string
+	Command           string
+	Args              []string
+	Source            string
+	PolicyRevision    string
+	Result            string
+	ExitCode          *int32
+	BytesTransferred  int64
+	StartTime         time.Time
+	EndTime           time.Time
+	RecordedAt        time.Time
+	RequestID         string
+	CancellationActor string
+	OriginalActor     string
+	TimeToKillMs      *int32
 }
 
 // ExecRecord captures the fields needed to persist an exec audit entry.
@@ -203,4 +235,125 @@ func nullInt32FromInt(val int) sql.NullInt32 {
 		return sql.NullInt32{}
 	}
 	return sql.NullInt32{Int32: int32(val), Valid: true}
+}
+
+// List returns audit entries matching the provided filters ordered by recorded_ts desc.
+func (s *Store) List(ctx context.Context, params ListParams) ([]AuditEntry, error) {
+	if s == nil || s.db == nil {
+		return nil, fmt.Errorf("audit store not configured")
+	}
+
+	limit := params.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := params.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	var (
+		clauses []string
+		args    []interface{}
+	)
+	addClause := func(field string, value string) {
+		if value == "" {
+			return
+		}
+		args = append(args, value)
+		clauses = append(clauses, fmt.Sprintf("%s = $%d", field, len(args)))
+	}
+
+	addClause("actor", params.Actor)
+	addClause("machine", params.Machine)
+	addClause("action", params.Action)
+
+	var queryBuilder strings.Builder
+	queryBuilder.WriteString(`SELECT id, actor, machine, action, command, args, source, policy_rev, result, exit_code, bytes_transferred, start_ts, end_ts, recorded_ts, request_id, cancellation_actor, original_actor, time_to_kill_ms
+FROM audit_records`)
+
+	if len(clauses) > 0 {
+		queryBuilder.WriteString(" WHERE ")
+		queryBuilder.WriteString(strings.Join(clauses, " AND "))
+	}
+
+	args = append(args, limit)
+	args = append(args, offset)
+	queryBuilder.WriteString(fmt.Sprintf(" ORDER BY recorded_ts DESC, id DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args)))
+
+	rows, err := s.db.QueryContext(ctx, queryBuilder.String(), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var entries []AuditEntry
+	for rows.Next() {
+		var (
+			entry            AuditEntry
+			command          sql.NullString
+			source           sql.NullString
+			exitCode         sql.NullInt32
+			argsArray        pq.StringArray
+			bytesTransferred sql.NullInt64
+			cancelActor      sql.NullString
+			originalActor    sql.NullString
+			timeToKill       sql.NullInt32
+		)
+		if err := rows.Scan(
+			&entry.ID,
+			&entry.Actor,
+			&entry.Machine,
+			&entry.Action,
+			&command,
+			&argsArray,
+			&source,
+			&entry.PolicyRevision,
+			&entry.Result,
+			&exitCode,
+			&bytesTransferred,
+			&entry.StartTime,
+			&entry.EndTime,
+			&entry.RecordedAt,
+			&entry.RequestID,
+			&cancelActor,
+			&originalActor,
+			&timeToKill,
+		); err != nil {
+			return nil, err
+		}
+
+		if command.Valid {
+			entry.Command = command.String
+		}
+		entry.Args = []string(argsArray)
+		if source.Valid {
+			entry.Source = source.String
+		}
+		if exitCode.Valid {
+			val := exitCode.Int32
+			entry.ExitCode = &val
+		}
+		if bytesTransferred.Valid {
+			entry.BytesTransferred = bytesTransferred.Int64
+		}
+		if cancelActor.Valid {
+			entry.CancellationActor = cancelActor.String
+		}
+		if originalActor.Valid {
+			entry.OriginalActor = originalActor.String
+		}
+		if timeToKill.Valid {
+			val := timeToKill.Int32
+			entry.TimeToKillMs = &val
+		}
+
+		entries = append(entries, entry)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return entries, nil
 }

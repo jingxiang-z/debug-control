@@ -2,19 +2,24 @@ package apiserver
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"strconv"
 
+	"github.com/jingxiang-z/debug-control/internal/controlplane/auditlog"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/dispatcher"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
 	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // Config configures the API server.
 type Config struct {
 	Dispatcher    *dispatcher.Dispatcher
 	MachineClient k8sclient.MachineClient
+	AuditStore    *auditlog.Store
 	Logger        *slog.Logger
 }
 
@@ -25,6 +30,7 @@ type Server struct {
 
 	dispatcher    *dispatcher.Dispatcher
 	machineClient k8sclient.MachineClient
+	auditStore    *auditlog.Store
 	logger        *slog.Logger
 }
 
@@ -37,6 +43,7 @@ func New(cfg Config) *Server {
 	return &Server{
 		dispatcher:    cfg.Dispatcher,
 		machineClient: cfg.MachineClient,
+		auditStore:    cfg.AuditStore,
 		logger:        logger.With("component", "apiserver"),
 	}
 }
@@ -233,9 +240,114 @@ func cancelMessage(accepted bool) string {
 	return "request not found"
 }
 
-// ListAudits is not yet implemented.
 func (s *Server) ListAudits(ctx context.Context, req *apiv1.ListAuditsReq) (*apiv1.ListAuditsRes, error) {
-	return nil, status.Error(codes.Unimplemented, "ListAudits not implemented")
+	if s.auditStore == nil {
+		return nil, status.Error(codes.FailedPrecondition, "audit store not configured")
+	}
+
+	offset, err := parsePageToken(req.GetPageToken())
+	if err != nil {
+		return nil, err
+	}
+
+	pageSize := clampPageSize(req.GetPageSize())
+
+	if req.GetAction() != "" && req.GetAction() != "exec" && req.GetAction() != "logs" {
+		return nil, status.Errorf(codes.InvalidArgument, "unsupported action %q", req.GetAction())
+	}
+
+	records, err := s.auditStore.List(ctx, auditlog.ListParams{
+		Actor:   req.GetActor(),
+		Machine: req.GetMachineId(),
+		Action:  req.GetAction(),
+		Limit:   int(pageSize) + 1, // fetch one extra to determine next page token
+		Offset:  offset,
+	})
+	if err != nil {
+		s.logger.Error("failed to list audit records", "error", err)
+		return nil, status.Errorf(codes.Internal, "failed to list audit records: %v", err)
+	}
+
+	nextToken := ""
+	if len(records) > int(pageSize) {
+		nextToken = fmt.Sprintf("%d", offset+int(pageSize))
+		records = records[:pageSize]
+	}
+
+	res := &apiv1.ListAuditsRes{
+		Audits:        make([]*apiv1.AuditRecord, 0, len(records)),
+		NextPageToken: nextToken,
+	}
+
+	for _, rec := range records {
+		res.Audits = append(res.Audits, convertAuditRecord(rec))
+	}
+
+	return res, nil
+}
+
+func clampPageSize(reqSize uint32) uint32 {
+	switch {
+	case reqSize == 0:
+		return 50
+	case reqSize > 500:
+		return 500
+	default:
+		return reqSize
+	}
+}
+
+func parsePageToken(token string) (int, error) {
+	if token == "" {
+		return 0, nil
+	}
+	offset, err := strconv.Atoi(token)
+	if err != nil || offset < 0 {
+		return 0, status.Errorf(codes.InvalidArgument, "invalid page token %q", token)
+	}
+	return offset, nil
+}
+
+func convertAuditRecord(entry auditlog.AuditEntry) *apiv1.AuditRecord {
+	record := &apiv1.AuditRecord{
+		Id:                entry.ID,
+		Actor:             entry.Actor,
+		MachineId:         entry.Machine,
+		Action:            entry.Action,
+		Command:           entry.Command,
+		Args:              entry.Args,
+		Source:            entry.Source,
+		PolicyRev:         entry.PolicyRevision,
+		Result:            entry.Result,
+		Bytes:             uint64(max64(entry.BytesTransferred)),
+		StartTs:           timestamppb.New(entry.StartTime),
+		EndTs:             timestamppb.New(entry.EndTime),
+		RecordedTs:        timestamppb.New(entry.RecordedAt),
+		RequestId:         entry.RequestID,
+		CancellationActor: entry.CancellationActor,
+		OriginalActor:     entry.OriginalActor,
+	}
+	if entry.ExitCode != nil {
+		record.ExitCode = *entry.ExitCode
+	}
+	if entry.TimeToKillMs != nil {
+		record.TimeToKillMs = uint32(max32(*entry.TimeToKillMs))
+	}
+	return record
+}
+
+func max64(val int64) int64 {
+	if val < 0 {
+		return 0
+	}
+	return val
+}
+
+func max32(val int32) int32 {
+	if val < 0 {
+		return 0
+	}
+	return val
 }
 
 // filterByQuery filters machines by free text query.
