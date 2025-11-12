@@ -245,13 +245,13 @@ debugctl list machines --selector=env=prod,region=us-west
 # Get machine details
 debugctl get machine db-host-01
 
-# Run commands (note the '--' separator)
-debugctl run --machine=db-host-01 -- dmesg
-debugctl run --machine=web-server-03 -- ps aux
-debugctl run --machine=app-vm-02 --timeout=30s -- netstat -tulpn
+# Execute commands (note the '--' separator)
+debugctl exec --machine=db-host-01 -- dmesg
+debugctl exec --machine=web-server-03 -- ps aux
+debugctl exec --machine=app-vm-02 --timeout=30s -- netstat -tulpn
 
 # Execute shell script (if user's role allows 'sh')
-debugctl run --machine=web-01 -- sh -c "ps aux | grep nginx | wc -l"
+debugctl exec --machine=web-01 -- sh -c "ps aux | grep nginx | wc -l"
 # User's shell parses this as: ["sh", "-c", "ps aux | grep nginx | wc -l"]
 
 # Tail logs from a file

@@ -89,19 +89,19 @@ The `debugctl` CLI is the primary way for users to interact with the system.
 #### List available machines
 ```bash
 # List all machines
-debugctl list machines
+debugctl machines list
 
 # List machines matching a label selector
-debugctl list machines --selector=env=prod,region=us-west
+debugctl machines list --selector=env=prod,region=us-west
 ```
 
 #### Execute a remote command
 ```bash
-# Run 'dmesg' on a target machine
-debugctl run --machine=db-host-01 -- dmesg
+# Execute 'dmesg' on a target machine
+debugctl exec --machine=db-host-01 -- dmesg
 
-# Run 'ps aux' with a 30-second timeout
-debugctl run --machine=web-server-03 --timeout=30s -- ps aux
+# Execute 'ps aux' with a 30-second timeout
+debugctl exec --machine=web-server-03 --timeout=30s -- ps aux
 ```
 
 #### Retrieve logs

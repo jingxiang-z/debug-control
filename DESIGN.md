@@ -68,7 +68,7 @@ This document describes the technical design for Debug Control v1. Debug Control
 
 #### Command Execution
 
-1. **Initiate:** SRE runs `debugctl run --machine=db-01 -- dmesg`.
+1. **Initiate:** SRE runs `debugctl exec --machine=db-01 -- dmesg`.
 2. **Authenticate:** Control Plane validates the user's bearer token via Kubernetes TokenReview API, extracting username, UID, and groups.
 3. **Authorize:** Control Plane loads the applicable Policy CRD for the target machine (via Machine's `spec.policyRef` or cluster-wide default), resolves the user's role via roleBindings (first match on username/groups), evaluates if the command is allowed for that role, and clamps resource limits to role maximums.
 4. **Validate:** The command is checked against the user's role allow-list. A unique request ID is assigned. If denied, return PermissionDenied error with reason.
