@@ -32,7 +32,7 @@ spec:
   - name: developer
     description: "Read-only diagnostics"
     commands:
-      allow: ["ps", "top", "cat", "tail", "grep", "nvidia-smi", "dcgmi"]
+      allow: ["ps", "top", "cat", "tail", "grep"]
     logs:
       allowPaths: ["/app/logs/**"]
       allowJournalUnits: ["myapp.service"]
@@ -45,16 +45,20 @@ spec:
   - role: admin
     subjects:
     - kind: Group
-      name: cluster-admins
+      name: admins
+    - kind: User
+      name: system:serviceaccount:debugctl:admin
   - role: poweruser
     subjects:
     - kind: Group
-      name: sre-team
+      name: powerusers
     - kind: User
-      name: alice@company.com
+      name: system:serviceaccount:debugctl:poweruser
   - role: developer
     subjects:
     - kind: Group
       name: developers
+    - kind: User
+      name: system:serviceaccount:debugctl:developer
   defaultRole: developer
   emergencyLockdown: false

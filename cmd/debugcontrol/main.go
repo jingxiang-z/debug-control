@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jingxiang-z/debug-control/internal/auth"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/agentserver"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/apiserver"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/auditlog"
@@ -77,7 +78,30 @@ func main() {
 		logger.Warn("audit storage disabled (no audit DSN provided)")
 	}
 
-	grpcServer := grpc.NewServer()
+	kubeClientset := k8sClient.Kubernetes()
+	if kubeClientset == nil {
+		logger.Error("kubernetes typed client not available")
+		os.Exit(1)
+	}
+
+	tokenAuthenticator, err := auth.NewTokenReviewAuthenticator(auth.TokenReviewConfig{
+		Client: kubeClientset.AuthenticationV1().TokenReviews(),
+		Logger: logger,
+	})
+	if err != nil {
+		logger.Error("failed to initialize token authenticator", "error", err)
+		os.Exit(1)
+	}
+
+	var serverOpts []grpc.ServerOption
+	if tokenAuthenticator != nil {
+		serverOpts = append(serverOpts,
+			grpc.UnaryInterceptor(auth.UnaryServerInterceptor(tokenAuthenticator)),
+			grpc.StreamInterceptor(auth.StreamServerInterceptor(tokenAuthenticator)),
+		)
+	}
+
+	grpcServer := grpc.NewServer(serverOpts...)
 	agentServer := agentserver.New(agentserver.Config{
 		Logger:        logger,
 		MachineClient: machineClient,

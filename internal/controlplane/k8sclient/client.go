@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 )
@@ -13,6 +14,7 @@ import (
 type Client struct {
 	config        *rest.Config
 	dynamicClient dynamic.Interface
+	kubeClient    kubernetes.Interface
 	logger        *slog.Logger
 }
 
@@ -47,11 +49,18 @@ func New(cfg Config) (*Client, error) {
 		return nil, err
 	}
 
+	// Create typed clientset for core/typed APIs.
+	kubeClient, err := kubernetes.NewForConfig(config)
+	if err != nil {
+		return nil, err
+	}
+
 	logger.Info("kubernetes client initialized successfully")
 
 	return &Client{
 		config:        config,
 		dynamicClient: dynamicClient,
+		kubeClient:    kubeClient,
 		logger:        logger,
 	}, nil
 }
@@ -103,4 +112,9 @@ func (c *Client) Policies() PolicyClient {
 		dynamicClient: c.dynamicClient,
 		logger:        c.logger.With("resource", "policies"),
 	}
+}
+
+// Kubernetes returns the typed clientset for Kubernetes core/typed APIs.
+func (c *Client) Kubernetes() kubernetes.Interface {
+	return c.kubeClient
 }

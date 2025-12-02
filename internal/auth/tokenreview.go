@@ -1,0 +1,209 @@
+package auth
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	authv1 "k8s.io/api/authentication/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+)
+
+// TokenReviewClient describes the subset of Kubernetes Authentication API used for TokenReviews.
+type TokenReviewClient interface {
+	Create(ctx context.Context, review *authv1.TokenReview, opts metav1.CreateOptions) (*authv1.TokenReview, error)
+}
+
+// Authenticator authenticates bearer tokens and returns identity claims.
+type Authenticator interface {
+	Authenticate(ctx context.Context, token string) (*Claims, error)
+}
+
+// TokenReviewConfig configures the TokenReviewAuthenticator.
+type TokenReviewConfig struct {
+	Client    TokenReviewClient
+	Audiences []string
+	Logger    *slog.Logger
+}
+
+// TokenReviewAuthenticator implements Authenticator via the Kubernetes TokenReview API.
+type TokenReviewAuthenticator struct {
+	client    TokenReviewClient
+	audiences []string
+	logger    *slog.Logger
+}
+
+// NewTokenReviewAuthenticator creates a TokenReviewAuthenticator.
+func NewTokenReviewAuthenticator(cfg TokenReviewConfig) (*TokenReviewAuthenticator, error) {
+	if cfg.Client == nil {
+		return nil, fmt.Errorf("token review client is required")
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger = logger.With("component", "tokenreview-auth")
+	return &TokenReviewAuthenticator{
+		client:    cfg.Client,
+		audiences: append([]string(nil), cfg.Audiences...),
+		logger:    logger,
+	}, nil
+}
+
+// Authenticate performs a TokenReview request and returns the associated claims.
+func (a *TokenReviewAuthenticator) Authenticate(ctx context.Context, token string) (*Claims, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return nil, status.Error(codes.Unauthenticated, "missing bearer token")
+	}
+
+	review := &authv1.TokenReview{
+		Spec: authv1.TokenReviewSpec{
+			Token: token,
+		},
+	}
+	if len(a.audiences) > 0 {
+		review.Spec.Audiences = append([]string(nil), a.audiences...)
+	}
+
+	resp, err := a.client.Create(ctx, review, metav1.CreateOptions{})
+	if err != nil {
+		a.logger.Error("token review failed", "error", err)
+		return nil, status.Errorf(codes.Unauthenticated, "token review failed: %v", err)
+	}
+	if resp == nil {
+		return nil, status.Error(codes.Unauthenticated, "token review returned no result")
+	}
+	if resp.Status.Error != "" {
+		a.logger.Warn("token review error", "details", resp.Status.Error)
+		return nil, status.Errorf(codes.Unauthenticated, "token review error: %s", resp.Status.Error)
+	}
+	if !resp.Status.Authenticated {
+		return nil, status.Error(codes.Unauthenticated, "token not authenticated")
+	}
+
+	user := resp.Status.User
+	claims := &Claims{
+		Subject:  firstNonEmpty(user.UID, user.Username),
+		Username: user.Username,
+		UID:      user.UID,
+		Groups:   append([]string(nil), user.Groups...),
+	}
+
+	return claims, nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// UnaryServerInterceptor authenticates CLI unary RPCs.
+func UnaryServerInterceptor(authenticator Authenticator) grpc.UnaryServerInterceptor {
+	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+		if authenticator == nil || !requiresAuth(info.FullMethod) {
+			return handler(ctx, req)
+		}
+
+		authCtx, err := authenticateContext(ctx, authenticator)
+		if err != nil {
+			return nil, err
+		}
+		return handler(authCtx, req)
+	}
+}
+
+// StreamServerInterceptor authenticates CLI streaming RPCs.
+func StreamServerInterceptor(authenticator Authenticator) grpc.StreamServerInterceptor {
+	return func(srv interface{}, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		if authenticator == nil || !requiresAuth(info.FullMethod) {
+			return handler(srv, stream)
+		}
+
+		authCtx, err := authenticateContext(stream.Context(), authenticator)
+		if err != nil {
+			return err
+		}
+		wrapped := &contextualServerStream{
+			ServerStream: stream,
+			ctx:          authCtx,
+		}
+		return handler(srv, wrapped)
+	}
+}
+
+func authenticateContext(ctx context.Context, authenticator Authenticator) (context.Context, error) {
+	token, err := bearerTokenFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	claims, err := authenticator.Authenticate(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	return WithClaims(ctx, claims), nil
+}
+
+func bearerTokenFromContext(ctx context.Context) (string, error) {
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return nilTokenError("missing metadata")
+	}
+	values := md.Get("authorization")
+	if len(values) == 0 {
+		return nilTokenError("authorization header missing")
+	}
+	for _, val := range values {
+		token, err := parseBearer(val)
+		if err == nil {
+			return token, nil
+		}
+	}
+	return nilTokenError("bearer token not found")
+}
+
+func parseBearer(header string) (string, error) {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return "", fmt.Errorf("empty authorization header")
+	}
+	parts := strings.SplitN(header, " ", 2)
+	if len(parts) != 2 {
+		return "", fmt.Errorf("invalid authorization header")
+	}
+	if !strings.EqualFold(parts[0], "bearer") {
+		return "", fmt.Errorf("authorization header is not bearer")
+	}
+	token := strings.TrimSpace(parts[1])
+	if token == "" {
+		return "", fmt.Errorf("bearer token missing")
+	}
+	return token, nil
+}
+
+func nilTokenError(reason string) (string, error) {
+	return "", status.Errorf(codes.Unauthenticated, "invalid bearer token: %s", reason)
+}
+
+func requiresAuth(fullMethod string) bool {
+	return strings.HasPrefix(fullMethod, "/api.v1.DebugAPIService/")
+}
+
+type contextualServerStream struct {
+	grpc.ServerStream
+	ctx context.Context
+}
+
+func (w *contextualServerStream) Context() context.Context {
+	return w.ctx
+}
