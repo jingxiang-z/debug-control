@@ -96,6 +96,7 @@ func main() {
 		Dispatcher:    dispatch,
 		MachineClient: machineClient,
 		AuditStore:    auditStore,
+		Authorizer:    policyEval,
 	})
 
 	agentv1.RegisterDebugControlServiceServer(grpcServer, agentServer)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,6 +49,13 @@ type Event struct {
 type StreamHandle struct {
 	RequestID string
 	Events    <-chan Event
+}
+
+// DispatchMetadata carries pre-authorized identity and policy context.
+type DispatchMetadata struct {
+	Actor          string
+	ActorRole      string
+	PolicyRevision string
 }
 
 type requestKind int
@@ -121,7 +129,7 @@ func New(cfg Config) *Dispatcher {
 }
 
 // DispatchExec sends an Exec request to the target agent and returns a handle for streaming responses.
-func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq) (*StreamHandle, error) {
+func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq, meta DispatchMetadata) (*StreamHandle, error) {
 	if req.GetMachineId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "machine_id is required")
 	}
@@ -134,19 +142,29 @@ func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq
 		requestID = uuid.NewString()
 	}
 
-	policyRevision, err := d.resolvePolicyRevision(ctx, req.GetMachineId())
-	if err != nil {
-		return nil, err
+	policyRevision := strings.TrimSpace(meta.PolicyRevision)
+	if policyRevision == "" {
+		var err error
+		policyRevision, err = d.resolvePolicyRevision(ctx, req.GetMachineId())
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	meta := auditMetadata{
-		actor:          actorFromContext(ctx),
+	actor := strings.TrimSpace(meta.Actor)
+	if actor == "" {
+		actor = actorFromContext(ctx)
+	}
+	actorRole := strings.TrimSpace(meta.ActorRole)
+
+	auditMeta := auditMetadata{
+		actor:          actor,
 		command:        req.GetCommand(),
 		args:           copyStrings(req.GetArgs()),
 		policyRevision: policyRevision,
 	}
 
-	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindExec, meta)
+	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindExec, auditMeta)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +178,8 @@ func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq
 				Args:           req.GetArgs(),
 				TimeoutSec:     req.GetTimeoutSec(),
 				MaxOutputBytes: req.GetMaxOutputBytes(),
+				Actor:          actor,
+				ActorRole:      actorRole,
 				PolicyRevision: policyRevision,
 			},
 		},
@@ -177,7 +197,7 @@ func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq
 }
 
 // DispatchLogs sends a Logs request to the target agent and returns a streaming handle.
-func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq) (*StreamHandle, error) {
+func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq, meta DispatchMetadata) (*StreamHandle, error) {
 	if req.GetMachineId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "machine_id is required")
 	}
@@ -196,9 +216,13 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq) (*Str
 		requestID = uuid.NewString()
 	}
 
-	policyRevision, err := d.resolvePolicyRevision(ctx, req.GetMachineId())
-	if err != nil {
-		return nil, err
+	policyRevision := strings.TrimSpace(meta.PolicyRevision)
+	if policyRevision == "" {
+		var err error
+		policyRevision, err = d.resolvePolicyRevision(ctx, req.GetMachineId())
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	source := ""
@@ -208,13 +232,19 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq) (*Str
 		source = "journal:" + req.GetJournalUnit()
 	}
 
-	meta := auditMetadata{
-		actor:          actorFromContext(ctx),
+	actor := strings.TrimSpace(meta.Actor)
+	if actor == "" {
+		actor = actorFromContext(ctx)
+	}
+	actorRole := strings.TrimSpace(meta.ActorRole)
+
+	auditMeta := auditMetadata{
+		actor:          actor,
 		logSource:      source,
 		policyRevision: policyRevision,
 	}
 
-	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindLogs, meta)
+	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindLogs, auditMeta)
 	if err != nil {
 		return nil, err
 	}
@@ -230,6 +260,8 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq) (*Str
 				MaxDurationS:   req.GetMaxDurationS(),
 				MaxBytes:       req.GetMaxBytes(),
 				PolicyRevision: policyRevision,
+				Actor:          actor,
+				ActorRole:      actorRole,
 			},
 		},
 	}

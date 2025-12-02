@@ -20,7 +20,7 @@ spec:
   - name: poweruser
     description: "SRE diagnostic access"
     commands:
-      allow: ["dmesg", "ps", "top", "strace", "perf", "netstat", "docker", "kubectl"]
+      allow: ["dmesg", "ps", "top", "strace", "perf", "netstat", "docker", "kubectl", "nvidia-smi", "dcgmi"]
     logs:
       allowPaths: ["/var/log/**", "/app/logs/**"]
       allowJournalUnits: ["*"]
@@ -32,7 +32,7 @@ spec:
   - name: developer
     description: "Read-only diagnostics"
     commands:
-      allow: ["ps", "top", "cat", "tail", "grep"]
+      allow: ["ps", "top", "cat", "tail", "grep", "nvidia-smi", "dcgmi"]
     logs:
       allowPaths: ["/app/logs/**"]
       allowJournalUnits: ["myapp.service"]

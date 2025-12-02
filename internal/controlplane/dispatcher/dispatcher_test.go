@@ -35,10 +35,14 @@ func (f *fakeAgentSender) SendToAgent(machine string, msg *agentv1.LinkMsg) erro
 
 func newTestDispatcher(sender AgentSender) *Dispatcher {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-	return New(Config{
+	d := New(Config{
 		AgentSender: sender,
 		Logger:      logger,
 	})
+	d.policyResolver = &staticPolicyResolver{
+		policy: &k8sclient.Policy{Spec: k8sclient.PolicySpec{Revision: "test-rev"}},
+	}
+	return d
 }
 
 func TestDispatcherExecHappyPath(t *testing.T) {
@@ -51,7 +55,7 @@ func TestDispatcherExecHappyPath(t *testing.T) {
 		Args:      []string{"hello"},
 	}
 
-	handle, err := d.DispatchExec(context.Background(), req)
+	handle, err := d.DispatchExec(context.Background(), req, DispatchMetadata{})
 	if err != nil {
 		t.Fatalf("DispatchExec failed: %v", err)
 	}
@@ -130,7 +134,7 @@ func TestDispatcherExecAckFailure(t *testing.T) {
 		MachineId: "machine-1",
 		Command:   "uname",
 	}
-	handle, err := d.DispatchExec(context.Background(), req)
+	handle, err := d.DispatchExec(context.Background(), req, DispatchMetadata{})
 	if err != nil {
 		t.Fatalf("DispatchExec failed: %v", err)
 	}
@@ -162,7 +166,7 @@ func TestDispatcherCancel(t *testing.T) {
 		MachineId: "machine-1",
 		Source:    &apiv1.LogsReq_FilePath{FilePath: "/var/log/syslog"},
 	}
-	handle, err := d.DispatchLogs(context.Background(), req)
+	handle, err := d.DispatchLogs(context.Background(), req, DispatchMetadata{})
 	if err != nil {
 		t.Fatalf("DispatchLogs failed: %v", err)
 	}
@@ -200,7 +204,7 @@ func TestDispatcherRecordsExecAudit(t *testing.T) {
 		Args:      []string{"-a"},
 	}
 
-	handle, err := d.DispatchExec(context.Background(), req)
+	handle, err := d.DispatchExec(context.Background(), req, DispatchMetadata{})
 	if err != nil {
 		t.Fatalf("DispatchExec failed: %v", err)
 	}
@@ -250,7 +254,7 @@ func TestDispatcherRecordsLogAudit(t *testing.T) {
 		Source:    &apiv1.LogsReq_FilePath{FilePath: "/var/log/syslog"},
 	}
 
-	handle, err := d.DispatchLogs(context.Background(), req)
+	handle, err := d.DispatchLogs(context.Background(), req, DispatchMetadata{})
 	if err != nil {
 		t.Fatalf("DispatchLogs failed: %v", err)
 	}

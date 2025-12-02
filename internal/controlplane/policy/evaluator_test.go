@@ -6,7 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jingxiang-z/debug-control/internal/auth"
 	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestPolicyForMachineUsesMachineRef(t *testing.T) {
@@ -98,6 +101,194 @@ func TestPolicyResolverCachesResults(t *testing.T) {
 
 	if policyClient.getCount != 1 {
 		t.Fatalf("expected policy client Get to be called once, got %d", policyClient.getCount)
+	}
+}
+
+func TestAuthorizeExecAllowsWhenCommandListed(t *testing.T) {
+	machineClient := &fakeMachineClient{
+		machines: map[string]*k8sclient.Machine{
+			"machine-a": {Name: "machine-a", Spec: k8sclient.MachineSpec{PolicyRef: "team-a"}},
+		},
+	}
+	policyClient := &fakePolicyClient{
+		policies: map[string]*k8sclient.Policy{
+			"team-a": {
+				Name: "team-a",
+				Spec: k8sclient.PolicySpec{
+					Revision: "rev-1",
+					Roles: []k8sclient.PolicyRole{
+						{
+							Name: "developer",
+							Commands: k8sclient.PolicyCommandRules{
+								Allow: []string{"ps", "top"},
+							},
+							Limits: k8sclient.PolicyLimits{
+								MaxExecSec:   60,
+								MaxExecBytes: 1024,
+							},
+						},
+					},
+					DefaultRole: "developer",
+				},
+			},
+		},
+	}
+
+	eval, err := New(Config{
+		MachineClient: machineClient,
+		PolicyClient:  policyClient,
+	})
+	if err != nil {
+		t.Fatalf("New evaluator failed: %v", err)
+	}
+
+	decision, err := eval.AuthorizeExec(context.Background(), &auth.Claims{Username: "alice@example.com"}, ExecRequest{
+		MachineID:      "machine-a",
+		Command:        "top",
+		TimeoutSec:     600,
+		MaxOutputBytes: 4096,
+	})
+	if err != nil {
+		t.Fatalf("AuthorizeExec returned error: %v", err)
+	}
+	if decision.Role != "developer" {
+		t.Fatalf("expected role developer, got %s", decision.Role)
+	}
+	if decision.Actor != "alice@example.com" {
+		t.Fatalf("expected actor alice@example.com, got %s", decision.Actor)
+	}
+	if decision.PolicyRevision != "rev-1" {
+		t.Fatalf("expected policy revision rev-1, got %s", decision.PolicyRevision)
+	}
+	if decision.TimeoutSec != 60 {
+		t.Fatalf("expected timeout 60, got %d", decision.TimeoutSec)
+	}
+	if decision.MaxOutputBytes != 1024 {
+		t.Fatalf("expected max bytes 1024, got %d", decision.MaxOutputBytes)
+	}
+}
+
+func TestAuthorizeExecDeniesUnknownCommand(t *testing.T) {
+	machineClient := &fakeMachineClient{
+		machines: map[string]*k8sclient.Machine{
+			"machine-a": {Name: "machine-a", Spec: k8sclient.MachineSpec{PolicyRef: "team-a"}},
+		},
+	}
+	policyClient := &fakePolicyClient{
+		policies: map[string]*k8sclient.Policy{
+			"team-a": {
+				Name: "team-a",
+				Spec: k8sclient.PolicySpec{
+					Revision: "rev-1",
+					Roles: []k8sclient.PolicyRole{
+						{
+							Name: "developer",
+							Commands: k8sclient.PolicyCommandRules{
+								Allow: []string{"ps"},
+							},
+							Limits: k8sclient.PolicyLimits{
+								MaxExecSec:   10,
+								MaxExecBytes: 512,
+							},
+						},
+					},
+					DefaultRole: "developer",
+				},
+			},
+		},
+	}
+
+	eval, err := New(Config{
+		MachineClient: machineClient,
+		PolicyClient:  policyClient,
+	})
+	if err != nil {
+		t.Fatalf("New evaluator failed: %v", err)
+	}
+
+	_, err = eval.AuthorizeExec(context.Background(), nil, ExecRequest{
+		MachineID: "machine-a",
+		Command:   "rm",
+	})
+	if err == nil {
+		t.Fatal("expected error for disallowed command")
+	}
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("expected PermissionDenied, got %v", status.Code(err))
+	}
+}
+
+func TestAuthorizeExecPrefersRoleBindingOverDefault(t *testing.T) {
+	machineClient := &fakeMachineClient{
+		machines: map[string]*k8sclient.Machine{
+			"machine-a": {Name: "machine-a", Spec: k8sclient.MachineSpec{PolicyRef: "team-a"}},
+		},
+	}
+	policyClient := &fakePolicyClient{
+		policies: map[string]*k8sclient.Policy{
+			"team-a": {
+				Name: "team-a",
+				Spec: k8sclient.PolicySpec{
+					Revision: "rev-2",
+					Roles: []k8sclient.PolicyRole{
+						{
+							Name: "admin",
+							Commands: k8sclient.PolicyCommandRules{
+								Allow: []string{"*"},
+							},
+							Limits: k8sclient.PolicyLimits{
+								MaxExecSec:   120,
+								MaxExecBytes: 2048,
+							},
+						},
+						{
+							Name: "developer",
+							Commands: k8sclient.PolicyCommandRules{
+								Allow: []string{"ps"},
+							},
+							Limits: k8sclient.PolicyLimits{
+								MaxExecSec:   30,
+								MaxExecBytes: 256,
+							},
+						},
+					},
+					RoleBindings: []k8sclient.PolicyRoleBinding{
+						{
+							Role: "admin",
+							Subjects: []k8sclient.PolicySubject{
+								{Kind: "User", Name: "carol"},
+							},
+						},
+					},
+					DefaultRole: "developer",
+				},
+			},
+		},
+	}
+
+	eval, err := New(Config{
+		MachineClient: machineClient,
+		PolicyClient:  policyClient,
+	})
+	if err != nil {
+		t.Fatalf("New evaluator failed: %v", err)
+	}
+
+	decision, err := eval.AuthorizeExec(context.Background(), &auth.Claims{Username: "carol"}, ExecRequest{
+		MachineID: "machine-a",
+		Command:   "tcpdump",
+	})
+	if err != nil {
+		t.Fatalf("AuthorizeExec returned error: %v", err)
+	}
+	if decision.Role != "admin" {
+		t.Fatalf("expected admin role from binding, got %s", decision.Role)
+	}
+	if decision.TimeoutSec != 120 {
+		t.Fatalf("expected timeout 120, got %d", decision.TimeoutSec)
+	}
+	if decision.MaxOutputBytes != 2048 {
+		t.Fatalf("expected max bytes 2048, got %d", decision.MaxOutputBytes)
 	}
 }
 
