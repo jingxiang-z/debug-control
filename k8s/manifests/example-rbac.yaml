@@ -1,0 +1,161 @@
+---
+# RBAC for Debug Control Users
+#
+# This file contains ServiceAccounts, ClusterRoles, and ClusterRoleBindings
+# for three user roles: developer, poweruser, and admin.
+#
+# These users interact with the debug control system via the gRPC API
+# (using debugctl CLI or other clients). They need access to Machine and
+# Policy CRDs to manage debug sessions.
+#
+# Authorization for actual exec/logs operations is enforced by Policy CRDs
+# at the control plane level, not through these Kubernetes RBAC permissions.
+#
+# Three roles:
+# - Developer: Read-only access (view machines and policies)
+# - PowerUser: Read-write access (create/update machines and policies, but cannot delete)
+# - Admin: Full access (including delete operations)
+---
+# ServiceAccounts
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: debug-control-developer
+  namespace: default
+  labels:
+    app: debug-control
+    role: developer
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: debug-control-poweruser
+  namespace: default
+  labels:
+    app: debug-control
+    role: poweruser
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: debug-control-admin
+  namespace: default
+  labels:
+    app: debug-control
+    role: admin
+
+---
+# ClusterRoles
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: debug-control-developer
+  labels:
+    app: debug-control
+    role: developer
+rules:
+  # Read-only access to Machines and Policies
+  - apiGroups: ["debugcontrol.io"]
+    resources: ["machines", "policies"]
+    verbs: ["get", "list", "watch"]
+  
+  # Read-only access to Machine status
+  - apiGroups: ["debugcontrol.io"]
+    resources: ["machines/status"]
+    verbs: ["get", "list", "watch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: debug-control-poweruser
+  labels:
+    app: debug-control
+    role: poweruser
+rules:
+  # Read-write access to Machines and Policies (no delete)
+  - apiGroups: ["debugcontrol.io"]
+    resources: ["machines", "policies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  
+  # Read-only access to Machine status (agents update status)
+  - apiGroups: ["debugcontrol.io"]
+    resources: ["machines/status"]
+    verbs: ["get", "list", "watch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: debug-control-admin
+  labels:
+    app: debug-control
+    role: admin
+rules:
+  # Full access to Machines and Policies
+  - apiGroups: ["debugcontrol.io"]
+    resources: ["machines", "policies"]
+    verbs: ["*"]
+  
+  # Full access to Machine status
+  - apiGroups: ["debugcontrol.io"]
+    resources: ["machines/status"]
+    verbs: ["*"]
+
+---
+# ClusterRoleBindings
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: debug-control-developer-binding
+  labels:
+    app: debug-control
+    role: developer
+subjects:
+  - kind: ServiceAccount
+    name: debug-control-developer
+    namespace: default
+roleRef:
+  kind: ClusterRole
+  name: debug-control-developer
+  apiGroup: rbac.authorization.k8s.io
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: debug-control-poweruser-binding
+  labels:
+    app: debug-control
+    role: poweruser
+subjects:
+  - kind: ServiceAccount
+    name: debug-control-poweruser
+    namespace: default
+roleRef:
+  kind: ClusterRole
+  name: debug-control-poweruser
+  apiGroup: rbac.authorization.k8s.io
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: debug-control-admin-binding
+  labels:
+    app: debug-control
+    role: admin
+subjects:
+  - kind: ServiceAccount
+    name: debug-control-admin
+    namespace: default
+roleRef:
+  kind: ClusterRole
+  name: debug-control-admin
+  apiGroup: rbac.authorization.k8s.io
+

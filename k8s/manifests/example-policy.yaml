@@ -47,18 +47,18 @@ spec:
     - kind: Group
       name: admins
     - kind: User
-      name: system:serviceaccount:debugctl:admin
+      name: system:serviceaccount:default:debug-control-admin
   - role: poweruser
     subjects:
     - kind: Group
       name: powerusers
     - kind: User
-      name: system:serviceaccount:debugctl:poweruser
+      name: system:serviceaccount:default:debug-control-poweruser
   - role: developer
     subjects:
     - kind: Group
       name: developers
     - kind: User
-      name: system:serviceaccount:debugctl:developer
+      name: system:serviceaccount:default:debug-control-developer
   defaultRole: developer
   emergencyLockdown: false
