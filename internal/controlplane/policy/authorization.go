@@ -2,6 +2,7 @@ package policy
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 
 	"github.com/jingxiang-z/debug-control/internal/auth"
@@ -30,9 +31,34 @@ type ExecAuthorization struct {
 	MaxOutputBytes uint64
 }
 
+// LogsRequest captures the fields needed to authorize a log streaming invocation.
+type LogsRequest struct {
+	MachineID          string
+	FilePath           string
+	JournalUnit        string
+	MaxBytes           uint64
+	MaxDurationS       uint32
+	MaxRateBytesPerSec uint64
+}
+
+// LogsAuthorization describes the enforced limits and metadata for authorized log access.
+type LogsAuthorization struct {
+	Actor              string
+	Role               string
+	PolicyRevision     string
+	MaxBytes           uint64
+	MaxDurationS       uint32
+	MaxRateBytesPerSec uint64
+}
+
 // ExecAuthorizer authorizes exec requests.
 type ExecAuthorizer interface {
 	AuthorizeExec(ctx context.Context, claims *auth.Claims, req ExecRequest) (*ExecAuthorization, error)
+}
+
+// LogsAuthorizer authorizes log streaming requests.
+type LogsAuthorizer interface {
+	AuthorizeLogs(ctx context.Context, claims *auth.Claims, req LogsRequest) (*LogsAuthorization, error)
 }
 
 // AuthorizeExec validates that the provided request complies with policy and
@@ -196,6 +222,201 @@ func clampTimeout(requested uint32, limit int32, role, policy string) (uint32, e
 func clampExecBytes(requested uint64, limit int64, role, policy string) (uint64, error) {
 	if limit <= 0 {
 		return 0, status.Errorf(codes.PermissionDenied, "policy %q role %q maxExecBytes must be > 0", policy, role)
+	}
+	max := uint64(limit)
+	if requested == 0 || requested > max {
+		return max, nil
+	}
+	return requested, nil
+}
+
+// AuthorizeLogs validates that the provided log request complies with policy and
+// returns the enforced limits plus metadata for downstream dispatch.
+func (e *Evaluator) AuthorizeLogs(ctx context.Context, claims *auth.Claims, req LogsRequest) (*LogsAuthorization, error) {
+	machineID := strings.TrimSpace(req.MachineID)
+	if machineID == "" {
+		return nil, status.Error(codes.InvalidArgument, "machine_id is required")
+	}
+
+	// Validate that exactly one source is provided
+	hasFile := strings.TrimSpace(req.FilePath) != ""
+	hasJournal := strings.TrimSpace(req.JournalUnit) != ""
+	if !hasFile && !hasJournal {
+		return nil, status.Error(codes.InvalidArgument, "either file_path or journal_unit must be specified")
+	}
+	if hasFile && hasJournal {
+		return nil, status.Error(codes.InvalidArgument, "file_path and journal_unit are mutually exclusive")
+	}
+
+	policy, err := e.PolicyForMachine(ctx, machineID)
+	if err != nil {
+		return nil, err
+	}
+	if policy == nil {
+		return nil, status.Errorf(codes.PermissionDenied, "no policy found for machine %q", machineID)
+	}
+	policyRev := strings.TrimSpace(policy.Spec.Revision)
+	if policyRev == "" {
+		policyRev = "unknown"
+	}
+
+	actor := unknownActor
+	if claims != nil {
+		if trimmed := strings.TrimSpace(claims.Actor()); trimmed != "" {
+			actor = trimmed
+		}
+	}
+
+	authz := &LogsAuthorization{
+		Actor:          actor,
+		PolicyRevision: policyRev,
+	}
+
+	if policy.Spec.EmergencyLockdown {
+		return authz, status.Error(codes.PermissionDenied, "policy is in emergency lockdown")
+	}
+
+	roleName, err := resolveRoleName(policy, claims)
+	if err != nil {
+		return authz, err
+	}
+
+	role := roleByName(policy.Spec.Roles, roleName)
+	if role == nil {
+		return authz, status.Errorf(codes.PermissionDenied, "role %q is not defined in policy %q", roleName, policy.Name)
+	}
+	authz.Role = role.Name
+
+	// Check log source permissions
+	if hasFile {
+		if !logPathAllowed(req.FilePath, role.Logs.AllowPaths) {
+			return authz, status.Errorf(codes.PermissionDenied, "file path %q is not permitted for role %q", req.FilePath, role.Name)
+		}
+	} else {
+		if !journalUnitAllowed(req.JournalUnit, role.Logs.AllowJournalUnits) {
+			return authz, status.Errorf(codes.PermissionDenied, "journal unit %q is not permitted for role %q", req.JournalUnit, role.Name)
+		}
+	}
+
+	// Clamp resource limits
+	maxBytes, err := clampLogBytes(req.MaxBytes, role.Limits.MaxLogBytes, role.Name, policy.Name)
+	if err != nil {
+		return authz, err
+	}
+
+	maxRateBytes, err := clampLogRateBytes(req.MaxRateBytesPerSec, role.Limits.MaxLogRateBytesPerSec, role.Name, policy.Name)
+	if err != nil {
+		return authz, err
+	}
+
+	authz.MaxBytes = maxBytes
+	authz.MaxRateBytesPerSec = maxRateBytes
+	authz.MaxDurationS = req.MaxDurationS
+
+	return authz, nil
+}
+
+// logPathAllowed checks if the file path matches any of the allowed patterns.
+// Supports wildcards: "/**" matches any path recursively, "/*" matches one level.
+func logPathAllowed(path string, patterns []string) bool {
+	if len(patterns) == 0 {
+		return false
+	}
+
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return false
+	}
+
+	for _, pattern := range patterns {
+		pattern = strings.TrimSpace(pattern)
+		if pattern == "" {
+			continue
+		}
+
+		// Exact match
+		if pattern == path {
+			return true
+		}
+
+		// Wildcard patterns
+		matched, err := filepath.Match(pattern, path)
+		if err == nil && matched {
+			return true
+		}
+
+		// Handle "/**" recursive wildcard
+		if strings.HasSuffix(pattern, "/**") {
+			prefix := strings.TrimSuffix(pattern, "/**")
+			if strings.HasPrefix(path, prefix) {
+				return true
+			}
+		}
+
+		// Handle "*" at the end (any suffix)
+		if strings.HasSuffix(pattern, "/*") {
+			prefix := strings.TrimSuffix(pattern, "/*")
+			dir := filepath.Dir(path)
+			if dir == prefix {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// journalUnitAllowed checks if the journal unit matches any of the allowed patterns.
+func journalUnitAllowed(unit string, patterns []string) bool {
+	if len(patterns) == 0 {
+		return false
+	}
+
+	unit = strings.TrimSpace(unit)
+	if unit == "" {
+		return false
+	}
+
+	for _, pattern := range patterns {
+		pattern = strings.TrimSpace(pattern)
+		if pattern == "" {
+			continue
+		}
+
+		// Wildcard match
+		if pattern == "*" {
+			return true
+		}
+
+		// Exact match (case-insensitive for systemd units)
+		if strings.EqualFold(unit, pattern) {
+			return true
+		}
+
+		// Glob pattern match
+		matched, err := filepath.Match(pattern, unit)
+		if err == nil && matched {
+			return true
+		}
+	}
+
+	return false
+}
+
+func clampLogBytes(requested uint64, limit int64, role, policy string) (uint64, error) {
+	if limit <= 0 {
+		return 0, status.Errorf(codes.PermissionDenied, "policy %q role %q maxLogBytes must be > 0", policy, role)
+	}
+	max := uint64(limit)
+	if requested == 0 || requested > max {
+		return max, nil
+	}
+	return requested, nil
+}
+
+func clampLogRateBytes(requested uint64, limit int64, role, policy string) (uint64, error) {
+	if limit <= 0 {
+		return 0, status.Errorf(codes.PermissionDenied, "policy %q role %q maxLogRateBytesPerSec must be > 0", policy, role)
 	}
 	max := uint64(limit)
 	if requested == 0 || requested > max {

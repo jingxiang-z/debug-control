@@ -22,7 +22,7 @@ spec:
     commands:
       allow: ["dmesg", "ps", "top", "strace", "perf", "netstat", "docker", "kubectl", "nvidia-smi", "dcgmi"]
     logs:
-      allowPaths: ["/var/log/**", "/app/logs/**"]
+      allowPaths: ["/var/log/**"]
       allowJournalUnits: ["*"]
     limits:
       maxExecSec: 120
@@ -34,7 +34,7 @@ spec:
     commands:
       allow: ["ps", "top", "cat", "tail", "grep"]
     logs:
-      allowPaths: ["/app/logs/**"]
+      allowPaths: []
       allowJournalUnits: ["myapp.service"]
     limits:
       maxExecSec: 60

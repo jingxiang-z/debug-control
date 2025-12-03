@@ -116,11 +116,12 @@ func main() {
 	agentServer.SetMessageHandler(dispatch)
 
 	apiServer := apiserver.New(apiserver.Config{
-		Logger:        logger,
-		Dispatcher:    dispatch,
-		MachineClient: machineClient,
-		AuditStore:    auditStore,
-		Authorizer:    policyEval,
+		Logger:         logger,
+		Dispatcher:     dispatch,
+		MachineClient:  machineClient,
+		AuditStore:     auditStore,
+		ExecAuthorizer: policyEval,
+		LogsAuthorizer: policyEval,
 	})
 
 	agentv1.RegisterDebugControlServiceServer(grpcServer, agentServer)

@@ -21,11 +21,12 @@ import (
 
 // Config configures the API server.
 type Config struct {
-	Dispatcher    *dispatcher.Dispatcher
-	MachineClient k8sclient.MachineClient
-	AuditStore    *auditlog.Store
-	Authorizer    policy.ExecAuthorizer
-	Logger        *slog.Logger
+	Dispatcher     *dispatcher.Dispatcher
+	MachineClient  k8sclient.MachineClient
+	AuditStore     *auditlog.Store
+	ExecAuthorizer policy.ExecAuthorizer
+	LogsAuthorizer policy.LogsAuthorizer
+	Logger         *slog.Logger
 }
 
 // Server hosts the CLI-facing DebugAPIService gRPC API.
@@ -33,11 +34,12 @@ type Config struct {
 type Server struct {
 	apiv1.UnimplementedDebugAPIServiceServer
 
-	dispatcher    *dispatcher.Dispatcher
-	machineClient k8sclient.MachineClient
-	auditStore    *auditlog.Store
-	authorizer    policy.ExecAuthorizer
-	logger        *slog.Logger
+	dispatcher     *dispatcher.Dispatcher
+	machineClient  k8sclient.MachineClient
+	auditStore     *auditlog.Store
+	execAuthorizer policy.ExecAuthorizer
+	logsAuthorizer policy.LogsAuthorizer
+	logger         *slog.Logger
 }
 
 const auditWriteTimeout = 5 * time.Second
@@ -49,11 +51,12 @@ func New(cfg Config) *Server {
 		logger = slog.Default()
 	}
 	return &Server{
-		dispatcher:    cfg.Dispatcher,
-		machineClient: cfg.MachineClient,
-		auditStore:    cfg.AuditStore,
-		authorizer:    cfg.Authorizer,
-		logger:        logger.With("component", "apiserver"),
+		dispatcher:     cfg.Dispatcher,
+		machineClient:  cfg.MachineClient,
+		auditStore:     cfg.AuditStore,
+		execAuthorizer: cfg.ExecAuthorizer,
+		logsAuthorizer: cfg.LogsAuthorizer,
+		logger:         logger.With("component", "apiserver"),
 	}
 }
 
@@ -170,8 +173,8 @@ func (s *Server) Exec(req *apiv1.ExecCommandReq, stream apiv1.DebugAPIService_Ex
 }
 
 func (s *Server) authorizeExec(ctx context.Context, req *apiv1.ExecCommandReq) (*policy.ExecAuthorization, error) {
-	if s.authorizer == nil {
-		return nil, status.Error(codes.FailedPrecondition, "authorizer not configured")
+	if s.execAuthorizer == nil {
+		return nil, status.Error(codes.FailedPrecondition, "exec authorizer not configured")
 	}
 
 	claims, _ := auth.ClaimsFromContext(ctx)
@@ -183,7 +186,24 @@ func (s *Server) authorizeExec(ctx context.Context, req *apiv1.ExecCommandReq) (
 		MaxOutputBytes: req.GetMaxOutputBytes(),
 	}
 
-	return s.authorizer.AuthorizeExec(ctx, claims, authReq)
+	return s.execAuthorizer.AuthorizeExec(ctx, claims, authReq)
+}
+
+func (s *Server) authorizeLogs(ctx context.Context, req *apiv1.LogsReq) (*policy.LogsAuthorization, error) {
+	if s.logsAuthorizer == nil {
+		return nil, status.Error(codes.FailedPrecondition, "logs authorizer not configured")
+	}
+
+	claims, _ := auth.ClaimsFromContext(ctx)
+	authReq := policy.LogsRequest{
+		MachineID:    req.GetMachineId(),
+		FilePath:     req.GetFilePath(),
+		JournalUnit:  req.GetJournalUnit(),
+		MaxBytes:     req.GetMaxBytes(),
+		MaxDurationS: req.GetMaxDurationS(),
+	}
+
+	return s.logsAuthorizer.AuthorizeLogs(ctx, claims, authReq)
 }
 
 func (s *Server) streamExecResponses(ctx context.Context, handle *dispatcher.StreamHandle, stream apiv1.DebugAPIService_ExecServer) error {
@@ -259,13 +279,86 @@ func (s *Server) recordDeniedExecAudit(ctx context.Context, req *apiv1.ExecComma
 	}
 }
 
+func (s *Server) recordDeniedLogsAudit(ctx context.Context, req *apiv1.LogsReq, decision *policy.LogsAuthorization) {
+	if s.auditStore == nil || req == nil {
+		return
+	}
+
+	actor := "unknown"
+	if decision != nil && decision.Actor != "" {
+		actor = decision.Actor
+	} else if claims, ok := auth.ClaimsFromContext(ctx); ok && claims != nil {
+		if val := claims.Actor(); val != "" {
+			actor = val
+		}
+	}
+
+	policyRev := "unknown"
+	if decision != nil && decision.PolicyRevision != "" {
+		policyRev = decision.PolicyRevision
+	}
+
+	source := ""
+	if req.GetFilePath() != "" {
+		source = "file:" + req.GetFilePath()
+	} else if req.GetJournalUnit() != "" {
+		source = "journal:" + req.GetJournalUnit()
+	}
+
+	now := time.Now().UTC()
+	rec := auditlog.LogRecord{
+		Actor:            actor,
+		Machine:          req.GetMachineId(),
+		Source:           source,
+		PolicyRevision:   policyRev,
+		Result:           "denied",
+		BytesTransferred: 0,
+		StartTime:        now,
+		EndTime:          now,
+		RecordedAt:       now,
+		RequestID:        req.GetRequestId(),
+	}
+
+	writeCtx, cancel := context.WithTimeout(context.Background(), auditWriteTimeout)
+	defer cancel()
+	if err := s.auditStore.RecordLog(writeCtx, rec); err != nil {
+		s.logger.Warn("failed to persist denied logs audit", "request_id", req.GetRequestId(), "error", err)
+	}
+}
+
 // Logs streams log chunks/trailers from agents to the CLI.
 func (s *Server) Logs(req *apiv1.LogsReq, stream apiv1.DebugAPIService_LogsServer) error {
 	if err := s.ensureDispatcher(); err != nil {
 		return err
 	}
 
-	handle, err := s.dispatcher.DispatchLogs(stream.Context(), req, dispatcher.DispatchMetadata{})
+	if req.GetRequestId() == "" {
+		req.RequestId = uuid.NewString()
+	}
+
+	decision, err := s.authorizeLogs(stream.Context(), req)
+	if err != nil {
+		if status.Code(err) == codes.PermissionDenied {
+			s.recordDeniedLogsAudit(stream.Context(), req, decision)
+		}
+		return err
+	}
+
+	// Apply authorized limits
+	if decision.MaxBytes > 0 {
+		req.MaxBytes = decision.MaxBytes
+	}
+	if decision.MaxDurationS > 0 {
+		req.MaxDurationS = decision.MaxDurationS
+	}
+
+	meta := dispatcher.DispatchMetadata{
+		Actor:          decision.Actor,
+		ActorRole:      decision.Role,
+		PolicyRevision: decision.PolicyRevision,
+	}
+
+	handle, err := s.dispatcher.DispatchLogs(stream.Context(), req, meta)
 	if err != nil {
 		return err
 	}
