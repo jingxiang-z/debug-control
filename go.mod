@@ -1,6 +1,6 @@
 module github.com/jingxiang-z/debug-control
 
-go 1.24.9
+go 1.24.11
 
 require (
 	github.com/coreos/go-systemd/v22 v22.6.0
