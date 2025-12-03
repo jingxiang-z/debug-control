@@ -84,6 +84,25 @@ func TestJournalTailer_SizeLimit(t *testing.T) {
 
 	tailer := NewJournalTailer(slog.Default())
 
+	// First, check if there's enough data in the journal to test size limiting
+	// Read without limit to see how much data is available
+	preCheckReq := &agentv1.LogReq{
+		RequestId: "test-req-precheck",
+		MaxBytes:  1024 * 1024, // Large limit for pre-check
+	}
+	preCheckReq.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
+
+	preCheckResult, err := tailer.TailJournal(context.Background(), preCheckReq, func(chunk *commonv1.LogChunk) {})
+	if err != nil {
+		t.Fatalf("Pre-check failed: %v", err)
+	}
+
+	// Skip if there's not enough data to test size limiting
+	if preCheckResult.BytesSent < 200 {
+		t.Skipf("Not enough journal data to test size limiting (only %d bytes available)", preCheckResult.BytesSent)
+	}
+
+	// Now run the actual test with a small size limit
 	req := &agentv1.LogReq{
 		RequestId: "test-req-1",
 		MaxBytes:  100, // Very small limit
