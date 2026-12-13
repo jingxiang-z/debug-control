@@ -71,6 +71,8 @@ const (
 
 type requestState struct {
 	mu        sync.Mutex // serializes delivery and closure of this request only
+	abortOnce sync.Once
+	aborted   chan struct{}
 	kind      requestKind
 	machineID string
 	events    chan Event
@@ -186,7 +188,7 @@ func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq
 	}
 
 	if err := d.agentSender.SendToAgent(req.GetMachineId(), msg); err != nil {
-		d.deliverEvent(requestID, state, nil)
+		d.abort(requestID, state, nil)
 		return nil, err
 	}
 
@@ -273,7 +275,7 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq, meta 
 	}
 
 	if err := d.agentSender.SendToAgent(req.GetMachineId(), msg); err != nil {
-		d.deliverEvent(requestID, state, nil)
+		d.abort(requestID, state, nil)
 		return nil, err
 	}
 
@@ -304,12 +306,32 @@ func (d *Dispatcher) Cancel(requestID string) (bool, error) {
 	return true, nil
 }
 
-// AbortRequest completes the request locally with the provided error.
+// AbortRequest retires a local stream even if its consumer has stopped reading.
+// The error is best-effort when the event buffer is full.
 func (d *Dispatcher) AbortRequest(requestID string, err error) {
 	if err == nil {
 		err = status.Error(codes.Canceled, "request aborted")
 	}
-	d.deliverEvent(requestID, d.getRequest(requestID), &Event{Err: err})
+	if state := d.getRequest(requestID); state != nil {
+		d.abort(requestID, state, err)
+	}
+}
+
+func (d *Dispatcher) abort(requestID string, state *requestState, err error) {
+	// Wake a blocked sender before waiting for the lock it holds.
+	state.abortOnce.Do(func() { close(state.aborted) })
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if d.getRequest(requestID) != state {
+		return
+	}
+	if err != nil {
+		select {
+		case state.events <- Event{Err: err}:
+		default:
+		}
+	}
+	d.finishLocked(requestID, state)
 }
 
 func (d *Dispatcher) registerRequest(requestID, machineID string, kind requestKind, metadata auditMetadata) (*requestState, error) {
@@ -323,6 +345,7 @@ func (d *Dispatcher) registerRequest(requestID, machineID string, kind requestKi
 	metadata.machine = machineID
 
 	state := &requestState{
+		aborted:   make(chan struct{}),
 		kind:      kind,
 		machineID: machineID,
 		events:    make(chan Event, 32),
@@ -367,29 +390,31 @@ func (d *Dispatcher) deliverAgentEvent(machineID, requestID string, event Event)
 	d.deliverEvent(requestID, state, &event)
 }
 
-// A nil event retires a failed dispatch before a stream handle is returned.
 func (d *Dispatcher) deliverEvent(requestID string, state *requestState, event *Event) {
-	if state == nil {
-		return
-	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	// A concurrent completion may have retired this request and reused its ID.
 	if d.getRequest(requestID) != state {
 		return
 	}
-	if event != nil {
-		if event.ExecTrailer != nil {
-			d.recordExecAudit(event.ExecTrailer, state.metadata.clone())
-		}
-		if event.LogTrailer != nil {
-			d.recordLogAudit(event.LogTrailer, state.metadata.clone())
-		}
-		state.events <- *event
-		if event.Err == nil && event.ExecTrailer == nil && event.LogTrailer == nil {
-			return
-		}
+	if event.ExecTrailer != nil {
+		d.recordExecAudit(event.ExecTrailer, state.metadata.clone())
 	}
+	if event.LogTrailer != nil {
+		d.recordLogAudit(event.LogTrailer, state.metadata.clone())
+	}
+	select {
+	case <-state.aborted:
+		return
+	case state.events <- *event:
+	}
+	if event.Err != nil || event.ExecTrailer != nil || event.LogTrailer != nil {
+		d.finishLocked(requestID, state)
+	}
+}
+
+// Caller holds state.mu and has verified that state still owns requestID.
+func (d *Dispatcher) finishLocked(requestID string, state *requestState) {
 	d.mu.Lock()
 	delete(d.requests, requestID)
 	d.mu.Unlock()

@@ -398,3 +398,77 @@ func TestDispatcherLateCompletionCannotRetireReusedID(t *testing.T) {
 		t.Fatal("late completion affected the new request")
 	}
 }
+
+func TestAbortRequestWithFullBuffer(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		send func(*Dispatcher)
+	}{
+		{"no pending sender", nil},
+		{"blocked chunk", func(d *Dispatcher) {
+			d.HandleLogChunk("owner", &commonv1.LogChunk{RequestId: "id"})
+		}},
+		{"blocked trailer", func(d *Dispatcher) {
+			d.HandleLogTrailer("owner", &commonv1.LogTrailer{RequestId: "id"})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := newTestDispatcher(&fakeAgentSender{})
+				state, err := d.registerRequest("id", "owner", requestKindLogs, auditMetadata{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for range cap(state.events) {
+					d.HandleLogChunk("owner", &commonv1.LogChunk{RequestId: "id"})
+				}
+				var senderDone bool
+				if tc.send != nil {
+					go func() {
+						tc.send(d)
+						senderDone = true
+					}()
+					synctest.Wait()
+					if senderDone {
+						t.Fatal("expected backpressure while the stream is active")
+					}
+				}
+				go d.AbortRequest("id", context.Canceled)
+				synctest.Wait()
+				if d.getRequest("id") != nil {
+					t.Error("abort blocked on a full buffer")
+				}
+				if tc.send != nil && !senderDone {
+					t.Error("sender still blocked after abort")
+				}
+				// Drain only after checking that abort completed without a reader.
+				n := 0
+				for range state.events {
+					n++
+				}
+				if n != cap(state.events) {
+					t.Errorf("got %d events, want only the original buffer", n)
+				}
+			})
+		})
+	}
+}
+
+func TestConcurrentAbortRequest(t *testing.T) {
+	d := newTestDispatcher(&fakeAgentSender{})
+	state, err := d.registerRequest("id", "owner", requestKindExec, auditMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() { d.AbortRequest("id", context.Canceled) })
+	}
+	wg.Wait()
+	if ev, ok := <-state.events; !ok || ev.Err != context.Canceled {
+		t.Fatalf("expected cancellation, got %+v", ev)
+	}
+	if _, ok := <-state.events; ok {
+		t.Fatal("expected channel closure after one cancellation")
+	}
+}
