@@ -1,22 +1,14 @@
 # SRE Plane
 
-SRE Plane helps operators find NVIDIA GPU machines that need attention, inspect the findings and check again after a repair.
+SRE Plane is a Kubernetes-native reliability control plane for AI infrastructure. It helps operators investigate GPU machines across Kubernetes clusters, virtual machines and bare-metal servers.
 
-**Project status** — The current implementation supports machine inventory, remote command execution, log streaming, cancellation and audit queries. Its heartbeat reports connectivity. Passive GPU health evaluation and typed active diagnostics are planned for the [V2 MVP](docs/requirements/v2.md).
+**Pre-release** — V2 is planned as the first public release. The current implementation supports machine inventory, remote command execution, log streaming, cancellation and audit queries. Its heartbeat reports connectivity. Passive GPU health evaluation and typed active diagnostics are planned for the [V2 MVP](docs/requirements/v2.md).
 
 | Role | Binary |
 | --- | --- |
 | Control plane | [sreplane](cmd/sreplane/main.go) |
 | Host agent | [sred](cmd/sred/main.go) |
 | Operator CLI | [srectl](cmd/srectl/main.go) |
-
-## Breaking rename
-
-Upgrade all three components together. SRE Plane uses the Go module `github.com/jingxiang-z/sreplane` and the gRPC services `api.v1.OperatorService` and `agent.v1.AgentService`. Update client bindings and deployment commands.
-
-- Configure the CLI with `SRECTL_SERVER`, `SRECTL_TOKEN`, `SRECTL_KUBECONFIG`, `SRECTL_TIMEOUT`, `SRECTL_CONNECT_TIMEOUT` and `SRECTL_OUTPUT`.
-- Install the `sreplane.io/v1` CRDs and recreate Machine and Policy resources under the new group. Update RBAC and service account references.
-- The default PostgreSQL database is `sreplane`. Use `-audit-dsn` to select an existing database. The agent queue lives at `/var/lib/sred/audit.queue`. The rename does not migrate resources or audit data automatically.
 
 ## Documentation
 
@@ -26,7 +18,6 @@ Upgrade all three components together. SRE Plane uses the Go module `github.com/
 - [V2 diagnostic catalog](docs/design/diagnostics.md#built-in-catalog) lists approved inspections, log sources and invasive tests.
 - [V2 access control](docs/design/access-control.md) defines Viewer, Operator and Admin permissions.
 - [Roadmap](docs/roadmap.md) records ideas outside the MVP.
-- [V1 requirements](docs/requirements/v1.md) and [V1 design](docs/design/v1.md) preserve the original Debug Control plans. Some features described there remain unimplemented.
 
 ## Develop the current code
 
@@ -43,6 +34,12 @@ After editing [protobuf definitions](proto), use `make proto` with the tool vers
 The server uses the Kubernetes [Machine and Policy CRDs](k8s/crds) and Kubernetes TokenReview. See the [example manifests](k8s/manifests) and [PostgreSQL audit migration](db/migrations/0001_init.sql). Audit storage is enabled by default and can be disabled for local development with `-audit-dsn=""`.
 
 **Development only** — The current server and agent use plaintext gRPC. TokenReview applies to the operator API. The agent stream does not yet authenticate machine identity. Keep the deployment isolated.
+
+## Configuration
+
+- `srectl` reads `SRECTL_SERVER`, `SRECTL_TOKEN`, `SRECTL_KUBECONFIG`, `SRECTL_TIMEOUT`, `SRECTL_CONNECT_TIMEOUT` and `SRECTL_OUTPUT`.
+- `sreplane` uses the `sreplane.io/v1` Kubernetes API group. Its default PostgreSQL database is `sreplane`. Set `-audit-dsn` to select a database.
+- `sred` stores its local audit queue at `/var/lib/sred/audit.queue`.
 
 ## Current CLI examples
 

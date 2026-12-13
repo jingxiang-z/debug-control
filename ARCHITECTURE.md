@@ -1,6 +1,6 @@
 # SRE Plane MVP architecture
 
-This is the proposed design for the [V2 requirements](docs/requirements/v2.md). The [V1 design](docs/design/v1.md) describes the original Debug Control architecture.
+This design describes how the SRE Plane components work together to meet the [V2 requirements](docs/requirements/v2.md).
 
 ```text
 Linux GPU host                          Management cluster

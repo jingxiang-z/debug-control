@@ -23,7 +23,7 @@ Stored findings exclude process details, raw logs, command output and credential
 
 ## Approved operations
 
-Operators and admins can invoke the [built-in catalog](diagnostics.md#built-in-catalog) without an emergency grant. Permissions cover typed operations, never the underlying executable. A log source ID selects a fixed agent-side filter. Reading a supported source through the legacy path or journal-unit API still requires break-glass authorization. Log contents can be sensitive and must stay out of viewer results and audit records.
+Operators and admins can invoke the [built-in catalog](diagnostics.md#built-in-catalog) without an emergency grant. Permissions cover typed operations, never the underlying executable. A log source ID selects a fixed agent-side filter. Reading a supported source through the file path or journal-unit API still requires break-glass authorization. Log contents can be sensitive and must stay out of viewer results and audit records.
 
 ## Invasive diagnostics
 
@@ -47,7 +47,7 @@ Use TokenReview for authentication and [SubjectAccessReview](https://kubernetes.
 | Operator | `refreshes`, `inspections`, `runs` and `owncancellations` create, `approvedlogs` get/watch, `ownaudits` list |
 | Admin | `cancellations` create, `audits` list, `inventory` create/update/delete, `emergencyexec` and `emergencylogs` create |
 
-Only trusted services write the underlying Machine and DiagnosticRun resources. Reject retirement while invasive work is active or termination is uncertain. Human role bindings grant no direct CRD mutation, status writes, role binding management or cluster administration. Kubernetes administrators manage role assignments separately. Check each API directly, including legacy exec, logs and cancellation. Deny on review errors. Machine labels are filters, never tenant boundaries.
+Only trusted services write the underlying Machine and DiagnosticRun resources. Reject retirement while invasive work is active or termination is uncertain. Human role bindings grant no direct CRD mutation, status writes, role binding management or cluster administration. Kubernetes administrators manage role assignments separately. Check each API directly, including generic exec, logs and cancellation. Deny on review errors. Machine labels are filters, never tenant boundaries.
 
 ## Acceptance cases
 
