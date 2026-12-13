@@ -107,12 +107,16 @@ func main() {
 		MachineClient: machineClient,
 	})
 
-	dispatch := dispatcher.New(dispatcher.Config{
+	dispatchCfg := dispatcher.Config{
 		AgentSender:    agentServer,
 		PolicyResolver: policyEval,
-		AuditSink:      auditStore,
 		Logger:         logger,
-	})
+	}
+	// Keep the interface nil when auditing is disabled.
+	if auditStore != nil {
+		dispatchCfg.AuditSink = auditStore
+	}
+	dispatch := dispatcher.New(dispatchCfg)
 	agentServer.SetMessageHandler(dispatch)
 
 	apiServer := apiserver.New(apiserver.Config{

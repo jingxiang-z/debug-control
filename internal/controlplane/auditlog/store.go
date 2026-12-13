@@ -185,6 +185,9 @@ func (s *Store) RecordLog(ctx context.Context, rec LogRecord) error {
 }
 
 func (s *Store) validateCommon(actor, machine, policyRev, result string, start, end, recorded time.Time, requestID string) error {
+	if s == nil || s.db == nil {
+		return fmt.Errorf("audit store not configured")
+	}
 	if actor == "" || machine == "" || policyRev == "" || result == "" || requestID == "" {
 		return fmt.Errorf("missing required audit fields")
 	}
