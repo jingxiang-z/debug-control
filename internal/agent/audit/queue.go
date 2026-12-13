@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -148,16 +149,23 @@ func (q *Queue) Dequeue(n int) []*Record {
 	return records
 }
 
-// MarkFailed increments the attempt counter and re-enqueues the record.
-func (q *Queue) MarkFailed(record *Record) error {
-	if record == nil {
-		return fmt.Errorf("record cannot be nil")
+// finishUpload updates the exact entry returned by Peek. A skipped record may
+// precede it, and a concurrent enqueue may have evicted it during the send.
+func (q *Queue) finishUpload(record *Record, retry bool) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	i := slices.Index(q.queue, record)
+	if i < 0 {
+		return nil
 	}
-
-	record.Attempts++
-	record.LastAttempt = time.Now().UnixMilli()
-
-	return q.Enqueue(record)
+	q.queue = slices.Delete(q.queue, i, i+1)
+	if retry {
+		record.Attempts++
+		record.LastAttempt = time.Now().UnixMilli()
+		q.queue = append(q.queue, record)
+	}
+	return q.persistLocked()
 }
 
 // Size returns the current queue depth.

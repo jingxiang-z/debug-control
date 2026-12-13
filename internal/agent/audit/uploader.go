@@ -120,8 +120,7 @@ func (u *Uploader) uploadBatch() {
 					"type", record.Type,
 				)
 			}
-			// Remove the record (it will be dropped)
-			u.queue.Dequeue(1)
+			u.removeRecord(record)
 			dropCount++
 			continue
 		}
@@ -132,7 +131,7 @@ func (u *Uploader) uploadBatch() {
 			if u.logger != nil {
 				u.logger.Warn("invalid audit record, dropping", "record_id", record.ID)
 			}
-			u.queue.Dequeue(1)
+			u.removeRecord(record)
 			dropCount++
 			continue
 		}
@@ -151,18 +150,12 @@ func (u *Uploader) uploadBatch() {
 			delay := u.calculateBackoff(record.Attempts)
 			u.rateLimits[record.ID] = time.Now().Add(delay)
 
-			// Mark as failed (increments attempts and re-enqueues)
-			u.queue.Dequeue(1) // Remove from front
-			if err := u.queue.MarkFailed(record); err != nil {
-				if u.logger != nil {
-					u.logger.Warn("failed to re-enqueue audit record", "err", err)
-				}
+			if err := u.queue.finishUpload(record, true); err != nil && u.logger != nil {
+				u.logger.Warn("failed to persist audit retry", "record_id", record.ID, "err", err)
 			}
 			retryCount++
 		} else {
-			// Success! Remove from queue
-			u.queue.Dequeue(1)
-			delete(u.rateLimits, record.ID)
+			u.removeRecord(record)
 			successCount++
 
 			if u.logger != nil {
@@ -178,6 +171,13 @@ func (u *Uploader) uploadBatch() {
 			"dropped", dropCount,
 			"queue_size", u.queue.Size(),
 		)
+	}
+}
+
+func (u *Uploader) removeRecord(record *Record) {
+	delete(u.rateLimits, record.ID)
+	if err := u.queue.finishUpload(record, false); err != nil && u.logger != nil {
+		u.logger.Warn("failed to persist audit removal", "record_id", record.ID, "err", err)
 	}
 }
 

@@ -152,7 +152,7 @@ func TestQueue_MaxSize(t *testing.T) {
 	}
 }
 
-func TestQueue_MarkFailed(t *testing.T) {
+func TestQueue_RetryUpload(t *testing.T) {
 	tmpDir := t.TempDir()
 	queuePath := filepath.Join(tmpDir, "test.queue")
 
@@ -173,8 +173,10 @@ func TestQueue_MarkFailed(t *testing.T) {
 		Attempts: 2,
 	}
 
-	// Mark as failed should increment attempts
-	if err := q.MarkFailed(record); err != nil {
+	if err := q.Enqueue(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.finishUpload(record, true); err != nil {
 		t.Fatalf("failed to mark record as failed: %v", err)
 	}
 
@@ -255,5 +257,27 @@ func TestQueue_PersistLockedError(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("expected persistLocked to fail for read-only directory")
+	}
+}
+
+func TestQueueFinishUploadAfterEviction(t *testing.T) {
+	q, err := NewQueue(QueueConfig{FilePath: filepath.Join(t.TempDir(), "audit.queue"), MaxSize: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := &Record{ID: "reused"}
+	replacement := &Record{ID: first.ID}
+	for _, record := range []*Record{first, replacement} {
+		if err := q.Enqueue(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, retry := range []bool{false, true} {
+		if err := q.finishUpload(first, retry); err != nil {
+			t.Fatal(err)
+		}
+		if got := q.Peek(2); len(got) != 1 || got[0] != replacement {
+			t.Fatal("late upload result displaced the replacement record")
+		}
 	}
 }

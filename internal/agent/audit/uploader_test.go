@@ -300,3 +300,65 @@ func TestUploaderStartUploadsAndStops(t *testing.T) {
 		t.Fatal("uploader did not stop after cancellation")
 	}
 }
+
+func TestUploadBatchPreservesDelayedRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		invalid   bool
+		attempts  int
+		sendErr   error
+		wantSends int
+	}{
+		{name: "success", wantSends: 1},
+		{name: "retry", sendErr: errors.New("offline"), wantSends: 1},
+		{name: "invalid", invalid: true},
+		{name: "exhausted", attempts: maxRetryAttempts},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := newTestQueue(t)
+			delayed := &Record{ID: "delayed", Type: RecordTypeExec, ExecTrailer: &commonv1.ExecTrailer{RequestId: "delayed"}}
+			ready := &Record{ID: "ready", Type: RecordTypeLog, Attempts: tc.attempts}
+			if !tc.invalid {
+				ready.LogTrailer = &commonv1.LogTrailer{RequestId: ready.ID}
+			}
+			for _, r := range []*Record{delayed, ready} {
+				if err := q.Enqueue(r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sends := 0
+			u, err := NewUploader(UploaderConfig{Queue: q, SendFunc: func(msg *agentv1.LinkMsg) error {
+				if msg.GetLogTrailer().GetRequestId() != ready.ID {
+					t.Fatal("wrong record sent")
+				}
+				sends++
+				return tc.sendErr
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			u.rateLimits[delayed.ID] = time.Now().Add(time.Hour)
+			u.uploadBatch()
+			if sends != tc.wantSends {
+				t.Fatalf("sent %d records, want %d", sends, tc.wantSends)
+			}
+			reloaded, err := NewQueue(QueueConfig{FilePath: q.filePath})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, queue := range map[string]*Queue{"memory": q, "disk": reloaded} {
+				got := queue.Peek(batchSize)
+				if len(got) == 0 || got[0].ID != delayed.ID || got[0].Attempts != 0 {
+					t.Errorf("%s: delayed record lost or modified", name)
+				}
+				if tc.sendErr != nil {
+					if len(got) != 2 || got[1].ID != ready.ID || got[1].Attempts != 1 {
+						t.Errorf("%s: expected one retry behind delayed record", name)
+					}
+				} else if len(got) != 1 {
+					t.Errorf("%s: expected only delayed record, got %d", name, len(got))
+				}
+			}
+		})
+	}
+}
