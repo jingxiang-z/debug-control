@@ -6,6 +6,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
@@ -316,4 +317,84 @@ func (s *staticPolicyResolver) PolicyForMachine(ctx context.Context, machineID s
 		return nil, s.err
 	}
 	return s.policy, nil
+}
+
+func TestDispatcherRejectsMismatchedResponses(t *testing.T) {
+	const id = "req-1"
+	sendExecChunk := func(d *Dispatcher, machine string) { d.HandleExecChunk(machine, &commonv1.ExecChunk{RequestId: id}) }
+	sendExecTrailer := func(d *Dispatcher, machine string) {
+		d.HandleExecTrailer(machine, &commonv1.ExecTrailer{RequestId: id})
+	}
+	sendLogChunk := func(d *Dispatcher, machine string) { d.HandleLogChunk(machine, &commonv1.LogChunk{RequestId: id}) }
+	sendLogTrailer := func(d *Dispatcher, machine string) { d.HandleLogTrailer(machine, &commonv1.LogTrailer{RequestId: id}) }
+
+	for _, tc := range []struct {
+		name    string
+		kind    requestKind
+		machine string
+		send    func(*Dispatcher, string)
+	}{
+		{"foreign exec chunk", requestKindExec, "other", sendExecChunk},
+		{"foreign exec trailer", requestKindExec, "other", sendExecTrailer},
+		{"foreign log chunk", requestKindLogs, "other", sendLogChunk},
+		{"foreign log trailer", requestKindLogs, "other", sendLogTrailer},
+		{"log chunk for exec", requestKindExec, "owner", sendLogChunk},
+		{"log trailer for exec", requestKindExec, "owner", sendLogTrailer},
+		{"exec chunk for logs", requestKindLogs, "owner", sendExecChunk},
+		{"exec trailer for logs", requestKindLogs, "owner", sendExecTrailer},
+		{"foreign nack", requestKindExec, "other", func(d *Dispatcher, machine string) {
+			d.HandleAgentAck(machine, &commonv1.Ack{RequestId: id, Ok: false})
+		}},
+		{"foreign error", requestKindLogs, "other", func(d *Dispatcher, machine string) {
+			d.HandleAgentCtrlError(machine, &commonv1.CtrlError{RequestId: id})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := newTestDispatcher(&fakeAgentSender{})
+				sink := newCapturingAuditSink()
+				d.auditSink = sink
+				state, err := d.registerRequest(id, "owner", tc.kind, auditMetadata{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				tc.send(d, tc.machine)
+				synctest.Wait()
+				if len(sink.execCh)+len(sink.logCh) != 0 {
+					t.Error("unexpected audit write")
+				}
+				select {
+				case <-state.events:
+					t.Fatal("unexpected event or stream closure")
+				default:
+				}
+				if tc.kind == requestKindExec {
+					sendExecTrailer(d, "owner")
+				} else {
+					sendLogTrailer(d, "owner")
+				}
+				if len(state.events) != 1 || d.getRequest(id) != nil {
+					t.Fatal("owner could not complete request")
+				}
+			})
+		})
+	}
+}
+
+func TestDispatcherLateCompletionCannotRetireReusedID(t *testing.T) {
+	d := newTestDispatcher(&fakeAgentSender{})
+	old, err := d.registerRequest("id", "first", requestKindExec, auditMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.AbortRequest("id", context.Canceled)
+	current, err := d.registerRequest("id", "second", requestKindLogs, auditMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a response validated just before the first request was aborted.
+	d.deliverEvent("id", old, &Event{ExecTrailer: &commonv1.ExecTrailer{RequestId: "id"}})
+	if d.getRequest("id") != current || len(current.events) != 0 {
+		t.Fatal("late completion affected the new request")
+	}
 }
