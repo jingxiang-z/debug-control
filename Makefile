@@ -1,9 +1,9 @@
 .PHONY: all build proto clean test fmt vet install-tools install-protoc
 
 # Pin exact versions for reproducible builds across machines
-PROTOC_VERSION ?= 33.1
-PROTOC_GEN_GO_VERSION ?= v1.36.10
-PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.0
+PROTOC_VERSION ?= 37.0
+PROTOC_GEN_GO_VERSION ?= v1.36.12
+PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
 GO_BIN_PATH := $(shell if [ -n "$$(go env GOBIN)" ]; then go env GOBIN; else printf "%s/bin" "$$(go env GOPATH)"; fi)
 
 export PATH := $(GO_BIN_PATH):$(PATH)

@@ -21,7 +21,7 @@ SRE Plane is a Kubernetes-native reliability control plane for AI infrastructure
 
 ## Develop the current code
 
-Use Linux, Go 1.24.11 or later, a C compiler and systemd development headers for journald support. Generated Go bindings are checked in.
+Use Linux, Go 1.27.5 or later, a C compiler and systemd development headers for journald support. Generated Go bindings are checked in.
 
 ```sh
 make build
