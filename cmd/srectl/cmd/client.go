@@ -10,7 +10,7 @@ import (
 	"os"
 	"strings"
 
-	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
+	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -25,12 +25,12 @@ type endpointInfo struct {
 	unixSocket bool
 }
 
-func (o *options) apiClient(ctx context.Context) (apiv1.DebugAPIServiceClient, *grpc.ClientConn, error) {
+func (o *options) apiClient(ctx context.Context) (apiv1.OperatorServiceClient, *grpc.ClientConn, error) {
 	conn, err := o.grpcConn(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	return apiv1.NewDebugAPIServiceClient(conn), conn, nil
+	return apiv1.NewOperatorServiceClient(conn), conn, nil
 }
 
 func (o *options) grpcConn(ctx context.Context) (*grpc.ClientConn, error) {

@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/coreos/go-systemd/v22/sdjournal"
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 )
 
 // checkJournaldAvailable checks if journald is available for testing

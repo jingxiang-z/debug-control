@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"testing"
 
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 )
 
 func newCancelHandler(t *testing.T) (*CancelHandler, *ExecHandler, *LogHandler) {

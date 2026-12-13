@@ -7,7 +7,7 @@ import (
 	"math/rand"
 	"time"
 
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 )
 
 const (

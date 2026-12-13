@@ -3,9 +3,9 @@ package agentserver
 import (
 	"time"
 
-	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 )
 
 // handleIncomingMessage processes a single message received from an agent.

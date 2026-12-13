@@ -1,7 +1,7 @@
 syntax = "proto3";
 package agent.v1;
 
-option go_package = "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1;agentv1";
+option go_package = "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1;agentv1";
 
 import "common/v1/stream.proto";
 import "common/v1/control.proto";
@@ -9,7 +9,7 @@ import "common/v1/control.proto";
 // ======================================
 // Agent-facing backend service
 // ======================================
-service DebugControlService {
+service AgentService {
   rpc Stream(stream LinkMsg) returns (stream LinkMsg);
 }
 

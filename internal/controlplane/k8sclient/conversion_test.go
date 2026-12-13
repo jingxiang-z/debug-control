@@ -10,7 +10,7 @@ import (
 func TestFromUnstructured(t *testing.T) {
 	// Create a test unstructured Machine
 	u := &unstructured.Unstructured{}
-	u.SetAPIVersion("debugcontrol.io/v1")
+	u.SetAPIVersion("sreplane.io/v1")
 	u.SetKind("Machine")
 	u.SetName("test-machine-01")
 	u.SetLabels(map[string]string{

@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
+
 	authv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -38,7 +40,7 @@ func TestUnaryInterceptorInjectsClaims(t *testing.T) {
 	interceptor := UnaryServerInterceptor(authn)
 
 	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer token123"))
-	info := &grpc.UnaryServerInfo{FullMethod: "/api.v1.DebugAPIService/ListMachines"}
+	info := &grpc.UnaryServerInfo{FullMethod: apiv1.OperatorService_ListMachines_FullMethodName}
 
 	handlerCalled := false
 	_, err := interceptor(ctx, nil, info, func(ctx context.Context, req interface{}) (interface{}, error) {
@@ -64,7 +66,7 @@ func TestUnaryInterceptorSkipsNonAPIService(t *testing.T) {
 	authn := &fakeAuthenticator{}
 	interceptor := UnaryServerInterceptor(authn)
 
-	info := &grpc.UnaryServerInfo{FullMethod: "/agent.v1.DebugControlService/Stream"}
+	info := &grpc.UnaryServerInfo{FullMethod: "/agent.v1.AgentService/Stream"}
 	handlerCalled := false
 	_, err := interceptor(context.Background(), nil, info, func(ctx context.Context, req interface{}) (interface{}, error) {
 		handlerCalled = true

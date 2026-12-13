@@ -7,7 +7,7 @@
 package agentv1
 
 import (
-	v1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	v1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -713,9 +713,9 @@ const file_agent_v1_service_proto_rawDesc = "" +
 	"\buptime_s\x18\x03 \x01(\rR\auptimeS\x12\x17\n" +
 	"\aaudit_q\x18\x04 \x01(\rR\x06auditQ\x12\x12\n" +
 	"\x04note\x18\x05 \x01(\tR\x04note\x12#\n" +
-	"\ragent_version\x18\x06 \x01(\tR\fagentVersion2I\n" +
-	"\x13DebugControlService\x122\n" +
-	"\x06Stream\x12\x11.agent.v1.LinkMsg\x1a\x11.agent.v1.LinkMsg(\x010\x01BAZ?github.com/jingxiang-z/debug-control/pkg/proto/agent/v1;agentv1b\x06proto3"
+	"\ragent_version\x18\x06 \x01(\tR\fagentVersion2B\n" +
+	"\fAgentService\x122\n" +
+	"\x06Stream\x12\x11.agent.v1.LinkMsg\x1a\x11.agent.v1.LinkMsg(\x010\x01B<Z:github.com/jingxiang-z/sreplane/pkg/proto/agent/v1;agentv1b\x06proto3"
 
 var (
 	file_agent_v1_service_proto_rawDescOnce sync.Once
@@ -754,8 +754,8 @@ var file_agent_v1_service_proto_depIdxs = []int32{
 	8,  // 7: agent.v1.LinkMsg.exec_trailer:type_name -> common.v1.ExecTrailer
 	9,  // 8: agent.v1.LinkMsg.log_chunk:type_name -> common.v1.LogChunk
 	10, // 9: agent.v1.LinkMsg.log_trailer:type_name -> common.v1.LogTrailer
-	0,  // 10: agent.v1.DebugControlService.Stream:input_type -> agent.v1.LinkMsg
-	0,  // 11: agent.v1.DebugControlService.Stream:output_type -> agent.v1.LinkMsg
+	0,  // 10: agent.v1.AgentService.Stream:input_type -> agent.v1.LinkMsg
+	0,  // 11: agent.v1.AgentService.Stream:output_type -> agent.v1.LinkMsg
 	11, // [11:12] is the sub-list for method output_type
 	10, // [10:11] is the sub-list for method input_type
 	10, // [10:10] is the sub-list for extension type_name

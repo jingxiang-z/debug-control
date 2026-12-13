@@ -19,23 +19,23 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	DebugAPIService_ListMachines_FullMethodName = "/api.v1.DebugAPIService/ListMachines"
-	DebugAPIService_GetMachine_FullMethodName   = "/api.v1.DebugAPIService/GetMachine"
-	DebugAPIService_Exec_FullMethodName         = "/api.v1.DebugAPIService/Exec"
-	DebugAPIService_Logs_FullMethodName         = "/api.v1.DebugAPIService/Logs"
-	DebugAPIService_Cancel_FullMethodName       = "/api.v1.DebugAPIService/Cancel"
-	DebugAPIService_ListAudits_FullMethodName   = "/api.v1.DebugAPIService/ListAudits"
+	OperatorService_ListMachines_FullMethodName = "/api.v1.OperatorService/ListMachines"
+	OperatorService_GetMachine_FullMethodName   = "/api.v1.OperatorService/GetMachine"
+	OperatorService_Exec_FullMethodName         = "/api.v1.OperatorService/Exec"
+	OperatorService_Logs_FullMethodName         = "/api.v1.OperatorService/Logs"
+	OperatorService_Cancel_FullMethodName       = "/api.v1.OperatorService/Cancel"
+	OperatorService_ListAudits_FullMethodName   = "/api.v1.OperatorService/ListAudits"
 )
 
-// DebugAPIServiceClient is the client API for DebugAPIService service.
+// OperatorServiceClient is the client API for OperatorService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // ======================================
 // Public CLI-facing backend service
-// Consumed by `debugctl`. Server streaming for exec/logs.
+// Consumed by `srectl`. Server streaming for exec/logs.
 // ======================================
-type DebugAPIServiceClient interface {
+type OperatorServiceClient interface {
 	// Inventory
 	ListMachines(ctx context.Context, in *ListMachinesReq, opts ...grpc.CallOption) (*ListMachinesRes, error)
 	GetMachine(ctx context.Context, in *GetMachineReq, opts ...grpc.CallOption) (*Machine, error)
@@ -49,37 +49,37 @@ type DebugAPIServiceClient interface {
 	ListAudits(ctx context.Context, in *ListAuditsReq, opts ...grpc.CallOption) (*ListAuditsRes, error)
 }
 
-type debugAPIServiceClient struct {
+type operatorServiceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewDebugAPIServiceClient(cc grpc.ClientConnInterface) DebugAPIServiceClient {
-	return &debugAPIServiceClient{cc}
+func NewOperatorServiceClient(cc grpc.ClientConnInterface) OperatorServiceClient {
+	return &operatorServiceClient{cc}
 }
 
-func (c *debugAPIServiceClient) ListMachines(ctx context.Context, in *ListMachinesReq, opts ...grpc.CallOption) (*ListMachinesRes, error) {
+func (c *operatorServiceClient) ListMachines(ctx context.Context, in *ListMachinesReq, opts ...grpc.CallOption) (*ListMachinesRes, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListMachinesRes)
-	err := c.cc.Invoke(ctx, DebugAPIService_ListMachines_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, OperatorService_ListMachines_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *debugAPIServiceClient) GetMachine(ctx context.Context, in *GetMachineReq, opts ...grpc.CallOption) (*Machine, error) {
+func (c *operatorServiceClient) GetMachine(ctx context.Context, in *GetMachineReq, opts ...grpc.CallOption) (*Machine, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Machine)
-	err := c.cc.Invoke(ctx, DebugAPIService_GetMachine_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, OperatorService_GetMachine_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *debugAPIServiceClient) Exec(ctx context.Context, in *ExecCommandReq, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExecEvent], error) {
+func (c *operatorServiceClient) Exec(ctx context.Context, in *ExecCommandReq, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExecEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &DebugAPIService_ServiceDesc.Streams[0], DebugAPIService_Exec_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &OperatorService_ServiceDesc.Streams[0], OperatorService_Exec_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -94,11 +94,11 @@ func (c *debugAPIServiceClient) Exec(ctx context.Context, in *ExecCommandReq, op
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type DebugAPIService_ExecClient = grpc.ServerStreamingClient[ExecEvent]
+type OperatorService_ExecClient = grpc.ServerStreamingClient[ExecEvent]
 
-func (c *debugAPIServiceClient) Logs(ctx context.Context, in *LogsReq, opts ...grpc.CallOption) (grpc.ServerStreamingClient[LogEvent], error) {
+func (c *operatorServiceClient) Logs(ctx context.Context, in *LogsReq, opts ...grpc.CallOption) (grpc.ServerStreamingClient[LogEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &DebugAPIService_ServiceDesc.Streams[1], DebugAPIService_Logs_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &OperatorService_ServiceDesc.Streams[1], OperatorService_Logs_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -113,37 +113,37 @@ func (c *debugAPIServiceClient) Logs(ctx context.Context, in *LogsReq, opts ...g
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type DebugAPIService_LogsClient = grpc.ServerStreamingClient[LogEvent]
+type OperatorService_LogsClient = grpc.ServerStreamingClient[LogEvent]
 
-func (c *debugAPIServiceClient) Cancel(ctx context.Context, in *CancelReq, opts ...grpc.CallOption) (*CancelRes, error) {
+func (c *operatorServiceClient) Cancel(ctx context.Context, in *CancelReq, opts ...grpc.CallOption) (*CancelRes, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CancelRes)
-	err := c.cc.Invoke(ctx, DebugAPIService_Cancel_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, OperatorService_Cancel_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *debugAPIServiceClient) ListAudits(ctx context.Context, in *ListAuditsReq, opts ...grpc.CallOption) (*ListAuditsRes, error) {
+func (c *operatorServiceClient) ListAudits(ctx context.Context, in *ListAuditsReq, opts ...grpc.CallOption) (*ListAuditsRes, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListAuditsRes)
-	err := c.cc.Invoke(ctx, DebugAPIService_ListAudits_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, OperatorService_ListAudits_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-// DebugAPIServiceServer is the server API for DebugAPIService service.
-// All implementations must embed UnimplementedDebugAPIServiceServer
+// OperatorServiceServer is the server API for OperatorService service.
+// All implementations must embed UnimplementedOperatorServiceServer
 // for forward compatibility.
 //
 // ======================================
 // Public CLI-facing backend service
-// Consumed by `debugctl`. Server streaming for exec/logs.
+// Consumed by `srectl`. Server streaming for exec/logs.
 // ======================================
-type DebugAPIServiceServer interface {
+type OperatorServiceServer interface {
 	// Inventory
 	ListMachines(context.Context, *ListMachinesReq) (*ListMachinesRes, error)
 	GetMachine(context.Context, *GetMachineReq) (*Machine, error)
@@ -155,182 +155,182 @@ type DebugAPIServiceServer interface {
 	Cancel(context.Context, *CancelReq) (*CancelRes, error)
 	// Query audit records
 	ListAudits(context.Context, *ListAuditsReq) (*ListAuditsRes, error)
-	mustEmbedUnimplementedDebugAPIServiceServer()
+	mustEmbedUnimplementedOperatorServiceServer()
 }
 
-// UnimplementedDebugAPIServiceServer must be embedded to have
+// UnimplementedOperatorServiceServer must be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedDebugAPIServiceServer struct{}
+type UnimplementedOperatorServiceServer struct{}
 
-func (UnimplementedDebugAPIServiceServer) ListMachines(context.Context, *ListMachinesReq) (*ListMachinesRes, error) {
+func (UnimplementedOperatorServiceServer) ListMachines(context.Context, *ListMachinesReq) (*ListMachinesRes, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListMachines not implemented")
 }
-func (UnimplementedDebugAPIServiceServer) GetMachine(context.Context, *GetMachineReq) (*Machine, error) {
+func (UnimplementedOperatorServiceServer) GetMachine(context.Context, *GetMachineReq) (*Machine, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetMachine not implemented")
 }
-func (UnimplementedDebugAPIServiceServer) Exec(*ExecCommandReq, grpc.ServerStreamingServer[ExecEvent]) error {
+func (UnimplementedOperatorServiceServer) Exec(*ExecCommandReq, grpc.ServerStreamingServer[ExecEvent]) error {
 	return status.Error(codes.Unimplemented, "method Exec not implemented")
 }
-func (UnimplementedDebugAPIServiceServer) Logs(*LogsReq, grpc.ServerStreamingServer[LogEvent]) error {
+func (UnimplementedOperatorServiceServer) Logs(*LogsReq, grpc.ServerStreamingServer[LogEvent]) error {
 	return status.Error(codes.Unimplemented, "method Logs not implemented")
 }
-func (UnimplementedDebugAPIServiceServer) Cancel(context.Context, *CancelReq) (*CancelRes, error) {
+func (UnimplementedOperatorServiceServer) Cancel(context.Context, *CancelReq) (*CancelRes, error) {
 	return nil, status.Error(codes.Unimplemented, "method Cancel not implemented")
 }
-func (UnimplementedDebugAPIServiceServer) ListAudits(context.Context, *ListAuditsReq) (*ListAuditsRes, error) {
+func (UnimplementedOperatorServiceServer) ListAudits(context.Context, *ListAuditsReq) (*ListAuditsRes, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListAudits not implemented")
 }
-func (UnimplementedDebugAPIServiceServer) mustEmbedUnimplementedDebugAPIServiceServer() {}
-func (UnimplementedDebugAPIServiceServer) testEmbeddedByValue()                         {}
+func (UnimplementedOperatorServiceServer) mustEmbedUnimplementedOperatorServiceServer() {}
+func (UnimplementedOperatorServiceServer) testEmbeddedByValue()                         {}
 
-// UnsafeDebugAPIServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to DebugAPIServiceServer will
+// UnsafeOperatorServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to OperatorServiceServer will
 // result in compilation errors.
-type UnsafeDebugAPIServiceServer interface {
-	mustEmbedUnimplementedDebugAPIServiceServer()
+type UnsafeOperatorServiceServer interface {
+	mustEmbedUnimplementedOperatorServiceServer()
 }
 
-func RegisterDebugAPIServiceServer(s grpc.ServiceRegistrar, srv DebugAPIServiceServer) {
-	// If the following call panics, it indicates UnimplementedDebugAPIServiceServer was
+func RegisterOperatorServiceServer(s grpc.ServiceRegistrar, srv OperatorServiceServer) {
+	// If the following call panics, it indicates UnimplementedOperatorServiceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&DebugAPIService_ServiceDesc, srv)
+	s.RegisterService(&OperatorService_ServiceDesc, srv)
 }
 
-func _DebugAPIService_ListMachines_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _OperatorService_ListMachines_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListMachinesReq)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(DebugAPIServiceServer).ListMachines(ctx, in)
+		return srv.(OperatorServiceServer).ListMachines(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: DebugAPIService_ListMachines_FullMethodName,
+		FullMethod: OperatorService_ListMachines_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(DebugAPIServiceServer).ListMachines(ctx, req.(*ListMachinesReq))
+		return srv.(OperatorServiceServer).ListMachines(ctx, req.(*ListMachinesReq))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _DebugAPIService_GetMachine_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _OperatorService_GetMachine_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetMachineReq)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(DebugAPIServiceServer).GetMachine(ctx, in)
+		return srv.(OperatorServiceServer).GetMachine(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: DebugAPIService_GetMachine_FullMethodName,
+		FullMethod: OperatorService_GetMachine_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(DebugAPIServiceServer).GetMachine(ctx, req.(*GetMachineReq))
+		return srv.(OperatorServiceServer).GetMachine(ctx, req.(*GetMachineReq))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _DebugAPIService_Exec_Handler(srv interface{}, stream grpc.ServerStream) error {
+func _OperatorService_Exec_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(ExecCommandReq)
 	if err := stream.RecvMsg(m); err != nil {
 		return err
 	}
-	return srv.(DebugAPIServiceServer).Exec(m, &grpc.GenericServerStream[ExecCommandReq, ExecEvent]{ServerStream: stream})
+	return srv.(OperatorServiceServer).Exec(m, &grpc.GenericServerStream[ExecCommandReq, ExecEvent]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type DebugAPIService_ExecServer = grpc.ServerStreamingServer[ExecEvent]
+type OperatorService_ExecServer = grpc.ServerStreamingServer[ExecEvent]
 
-func _DebugAPIService_Logs_Handler(srv interface{}, stream grpc.ServerStream) error {
+func _OperatorService_Logs_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(LogsReq)
 	if err := stream.RecvMsg(m); err != nil {
 		return err
 	}
-	return srv.(DebugAPIServiceServer).Logs(m, &grpc.GenericServerStream[LogsReq, LogEvent]{ServerStream: stream})
+	return srv.(OperatorServiceServer).Logs(m, &grpc.GenericServerStream[LogsReq, LogEvent]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type DebugAPIService_LogsServer = grpc.ServerStreamingServer[LogEvent]
+type OperatorService_LogsServer = grpc.ServerStreamingServer[LogEvent]
 
-func _DebugAPIService_Cancel_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _OperatorService_Cancel_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CancelReq)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(DebugAPIServiceServer).Cancel(ctx, in)
+		return srv.(OperatorServiceServer).Cancel(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: DebugAPIService_Cancel_FullMethodName,
+		FullMethod: OperatorService_Cancel_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(DebugAPIServiceServer).Cancel(ctx, req.(*CancelReq))
+		return srv.(OperatorServiceServer).Cancel(ctx, req.(*CancelReq))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _DebugAPIService_ListAudits_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _OperatorService_ListAudits_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListAuditsReq)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(DebugAPIServiceServer).ListAudits(ctx, in)
+		return srv.(OperatorServiceServer).ListAudits(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: DebugAPIService_ListAudits_FullMethodName,
+		FullMethod: OperatorService_ListAudits_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(DebugAPIServiceServer).ListAudits(ctx, req.(*ListAuditsReq))
+		return srv.(OperatorServiceServer).ListAudits(ctx, req.(*ListAuditsReq))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-// DebugAPIService_ServiceDesc is the grpc.ServiceDesc for DebugAPIService service.
+// OperatorService_ServiceDesc is the grpc.ServiceDesc for OperatorService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var DebugAPIService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "api.v1.DebugAPIService",
-	HandlerType: (*DebugAPIServiceServer)(nil),
+var OperatorService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "api.v1.OperatorService",
+	HandlerType: (*OperatorServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
 			MethodName: "ListMachines",
-			Handler:    _DebugAPIService_ListMachines_Handler,
+			Handler:    _OperatorService_ListMachines_Handler,
 		},
 		{
 			MethodName: "GetMachine",
-			Handler:    _DebugAPIService_GetMachine_Handler,
+			Handler:    _OperatorService_GetMachine_Handler,
 		},
 		{
 			MethodName: "Cancel",
-			Handler:    _DebugAPIService_Cancel_Handler,
+			Handler:    _OperatorService_Cancel_Handler,
 		},
 		{
 			MethodName: "ListAudits",
-			Handler:    _DebugAPIService_ListAudits_Handler,
+			Handler:    _OperatorService_ListAudits_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Exec",
-			Handler:       _DebugAPIService_Exec_Handler,
+			Handler:       _OperatorService_Exec_Handler,
 			ServerStreams: true,
 		},
 		{
 			StreamName:    "Logs",
-			Handler:       _DebugAPIService_Logs_Handler,
+			Handler:       _OperatorService_Logs_Handler,
 			ServerStreams: true,
 		},
 	},

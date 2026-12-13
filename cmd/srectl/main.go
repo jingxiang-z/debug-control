@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/jingxiang-z/debug-control/cmd/debugctl/cmd"
+	"github.com/jingxiang-z/sreplane/cmd/srectl/cmd"
 )
 
 func main() {

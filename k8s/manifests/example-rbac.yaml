@@ -1,11 +1,11 @@
 ---
-# RBAC for Debug Control Users
+# RBAC for SRE Plane Users
 #
 # This file contains ServiceAccounts, ClusterRoles, and ClusterRoleBindings
 # for three user roles: developer, poweruser, and admin.
 #
-# These users interact with the debug control system via the gRPC API
-# (using debugctl CLI or other clients). They need access to Machine and
+# These users interact with the SRE Plane system via the gRPC API
+# (using srectl CLI or other clients). They need access to Machine and
 # Policy CRDs to manage debug sessions.
 #
 # Authorization for actual exec/logs operations is enforced by Policy CRDs
@@ -21,30 +21,30 @@
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: debug-control-developer
+  name: sreplane-developer
   namespace: default
   labels:
-    app: debug-control
+    app: sreplane
     role: developer
 
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: debug-control-poweruser
+  name: sreplane-poweruser
   namespace: default
   labels:
-    app: debug-control
+    app: sreplane
     role: poweruser
 
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: debug-control-admin
+  name: sreplane-admin
   namespace: default
   labels:
-    app: debug-control
+    app: sreplane
     role: admin
 
 ---
@@ -53,18 +53,18 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: debug-control-developer
+  name: sreplane-developer
   labels:
-    app: debug-control
+    app: sreplane
     role: developer
 rules:
   # Read-only access to Machines and Policies
-  - apiGroups: ["debugcontrol.io"]
+  - apiGroups: ["sreplane.io"]
     resources: ["machines", "policies"]
     verbs: ["get", "list", "watch"]
   
   # Read-only access to Machine status
-  - apiGroups: ["debugcontrol.io"]
+  - apiGroups: ["sreplane.io"]
     resources: ["machines/status"]
     verbs: ["get", "list", "watch"]
 
@@ -72,18 +72,18 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: debug-control-poweruser
+  name: sreplane-poweruser
   labels:
-    app: debug-control
+    app: sreplane
     role: poweruser
 rules:
   # Read-write access to Machines and Policies (no delete)
-  - apiGroups: ["debugcontrol.io"]
+  - apiGroups: ["sreplane.io"]
     resources: ["machines", "policies"]
     verbs: ["get", "list", "watch", "create", "update", "patch"]
   
   # Read-only access to Machine status (agents update status)
-  - apiGroups: ["debugcontrol.io"]
+  - apiGroups: ["sreplane.io"]
     resources: ["machines/status"]
     verbs: ["get", "list", "watch"]
 
@@ -91,18 +91,18 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: debug-control-admin
+  name: sreplane-admin
   labels:
-    app: debug-control
+    app: sreplane
     role: admin
 rules:
   # Full access to Machines and Policies
-  - apiGroups: ["debugcontrol.io"]
+  - apiGroups: ["sreplane.io"]
     resources: ["machines", "policies"]
     verbs: ["*"]
   
   # Full access to Machine status
-  - apiGroups: ["debugcontrol.io"]
+  - apiGroups: ["sreplane.io"]
     resources: ["machines/status"]
     verbs: ["*"]
 
@@ -112,50 +112,50 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: debug-control-developer-binding
+  name: sreplane-developer-binding
   labels:
-    app: debug-control
+    app: sreplane
     role: developer
 subjects:
   - kind: ServiceAccount
-    name: debug-control-developer
+    name: sreplane-developer
     namespace: default
 roleRef:
   kind: ClusterRole
-  name: debug-control-developer
+  name: sreplane-developer
   apiGroup: rbac.authorization.k8s.io
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: debug-control-poweruser-binding
+  name: sreplane-poweruser-binding
   labels:
-    app: debug-control
+    app: sreplane
     role: poweruser
 subjects:
   - kind: ServiceAccount
-    name: debug-control-poweruser
+    name: sreplane-poweruser
     namespace: default
 roleRef:
   kind: ClusterRole
-  name: debug-control-poweruser
+  name: sreplane-poweruser
   apiGroup: rbac.authorization.k8s.io
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: debug-control-admin-binding
+  name: sreplane-admin-binding
   labels:
-    app: debug-control
+    app: sreplane
     role: admin
 subjects:
   - kind: ServiceAccount
-    name: debug-control-admin
+    name: sreplane-admin
     namespace: default
 roleRef:
   kind: ClusterRole
-  name: debug-control-admin
+  name: sreplane-admin
   apiGroup: rbac.authorization.k8s.io
 

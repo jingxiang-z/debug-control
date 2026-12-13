@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
 )
 
 // Config defines dependencies for policy evaluation.

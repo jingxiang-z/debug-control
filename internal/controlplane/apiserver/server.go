@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jingxiang-z/debug-control/internal/auth"
-	"github.com/jingxiang-z/debug-control/internal/controlplane/auditlog"
-	"github.com/jingxiang-z/debug-control/internal/controlplane/dispatcher"
-	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
-	"github.com/jingxiang-z/debug-control/internal/controlplane/policy"
-	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
+	"github.com/jingxiang-z/sreplane/internal/auth"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/dispatcher"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/policy"
+	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -29,10 +29,10 @@ type Config struct {
 	Logger         *slog.Logger
 }
 
-// Server hosts the CLI-facing DebugAPIService gRPC API.
+// Server hosts the CLI-facing OperatorService gRPC API.
 // Authentication and authorization will be layered on later.
 type Server struct {
-	apiv1.UnimplementedDebugAPIServiceServer
+	apiv1.UnimplementedOperatorServiceServer
 
 	dispatcher     *dispatcher.Dispatcher
 	machineClient  k8sclient.MachineClient
@@ -134,7 +134,7 @@ func (s *Server) GetMachine(ctx context.Context, req *apiv1.GetMachineReq) (*api
 }
 
 // Exec streams exec chunks/trailers from agents to the CLI.
-func (s *Server) Exec(req *apiv1.ExecCommandReq, stream apiv1.DebugAPIService_ExecServer) error {
+func (s *Server) Exec(req *apiv1.ExecCommandReq, stream apiv1.OperatorService_ExecServer) error {
 	if err := s.ensureDispatcher(); err != nil {
 		return err
 	}
@@ -206,7 +206,7 @@ func (s *Server) authorizeLogs(ctx context.Context, req *apiv1.LogsReq) (*policy
 	return s.logsAuthorizer.AuthorizeLogs(ctx, claims, authReq)
 }
 
-func (s *Server) streamExecResponses(ctx context.Context, handle *dispatcher.StreamHandle, stream apiv1.DebugAPIService_ExecServer) error {
+func (s *Server) streamExecResponses(ctx context.Context, handle *dispatcher.StreamHandle, stream apiv1.OperatorService_ExecServer) error {
 	for {
 		select {
 		case <-ctx.Done():
@@ -327,7 +327,7 @@ func (s *Server) recordDeniedLogsAudit(ctx context.Context, req *apiv1.LogsReq, 
 }
 
 // Logs streams log chunks/trailers from agents to the CLI.
-func (s *Server) Logs(req *apiv1.LogsReq, stream apiv1.DebugAPIService_LogsServer) error {
+func (s *Server) Logs(req *apiv1.LogsReq, stream apiv1.OperatorService_LogsServer) error {
 	if err := s.ensureDispatcher(); err != nil {
 		return err
 	}
@@ -366,7 +366,7 @@ func (s *Server) Logs(req *apiv1.LogsReq, stream apiv1.DebugAPIService_LogsServe
 	return s.streamLogResponses(stream.Context(), handle, stream)
 }
 
-func (s *Server) streamLogResponses(ctx context.Context, handle *dispatcher.StreamHandle, stream apiv1.DebugAPIService_LogsServer) error {
+func (s *Server) streamLogResponses(ctx context.Context, handle *dispatcher.StreamHandle, stream apiv1.OperatorService_LogsServer) error {
 	for {
 		select {
 		case <-ctx.Done():

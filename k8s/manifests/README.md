@@ -1,12 +1,12 @@
 # Kubernetes Manifests
 
-This directory contains example Kubernetes manifests for deploying Debug Control components.
+This directory contains example Kubernetes manifests for deploying SRE Plane components.
 
 ## Files Overview
 
 - `example-machine.yaml` - Example Machine CRD instance representing a registered agent
 - `example-policy.yaml` - Example Policy CRD defining allow-lists and resource limits
-- `user-rbac.yaml` - ServiceAccounts and ClusterRoleBindings for three user roles (developer, poweruser, admin)
+- `example-rbac.yaml` - ServiceAccounts and ClusterRoleBindings for three user roles (developer, poweruser, admin)
 
 ## Quick Start
 
@@ -24,13 +24,13 @@ kubectl apply -f k8s/crds/policy.yaml
 Create three ServiceAccounts with different permission levels:
 
 ```bash
-kubectl apply -f k8s/manifests/user-rbac.yaml
+kubectl apply -f k8s/manifests/example-rbac.yaml
 ```
 
 This creates:
-- `debug-control-developer` - Read-only access to machines and policies
-- `debug-control-poweruser` - Can create/update machines and policies, but cannot delete
-- `debug-control-admin` - Full access including delete operations
+- `sreplane-developer` - Read-only access to machines and policies
+- `sreplane-poweruser` - Can create/update machines and policies, but cannot delete
+- `sreplane-admin` - Full access including delete operations
 
 ### 3. Apply Example Policy and Machine
 
@@ -59,26 +59,26 @@ Create tokens for each role:
 
 ```bash
 # Developer (read-only)
-kubectl create token debug-control-developer --duration=24h
+kubectl create token sreplane-developer --duration=24h
 
 # PowerUser (read-write, no delete)
-kubectl create token debug-control-poweruser --duration=24h
+kubectl create token sreplane-poweruser --duration=24h
 
 # Admin (full access)
-kubectl create token debug-control-admin --duration=24h
+kubectl create token sreplane-admin --duration=24h
 ```
 
-### Use with debugctl CLI
+### Use with srectl CLI
 
 ```bash
 # Set token as environment variable
-export DEBUGCTL_TOKEN=$(kubectl create token debug-control-developer --duration=24h)
+export SRECTL_TOKEN=$(kubectl create token sreplane-developer --duration=24h)
 
 # Use with CLI
-debugctl machines list
+srectl machines list
 
 # Or pass directly with --token flag
-debugctl --token=$(kubectl create token debug-control-developer) machines list
+srectl --token=$(kubectl create token sreplane-developer) machines list
 ```
 
 ## Verification
@@ -87,13 +87,13 @@ debugctl --token=$(kubectl create token debug-control-developer) machines list
 
 ```bash
 # Check ServiceAccounts
-kubectl get sa debug-control-developer debug-control-poweruser debug-control-admin
+kubectl get sa sreplane-developer sreplane-poweruser sreplane-admin
 
 # Check ClusterRoles
-kubectl get clusterrole | grep debug-control
+kubectl get clusterrole | grep sreplane
 
 # Check ClusterRoleBindings
-kubectl get clusterrolebinding | grep debug-control
+kubectl get clusterrolebinding | grep sreplane
 ```
 
 ### View Policies and Machines
@@ -114,19 +114,19 @@ Test that each role has the correct permissions:
 
 ```bash
 # Test Developer (read-only)
-TOKEN=$(kubectl create token debug-control-developer --duration=5m)
+TOKEN=$(kubectl create token sreplane-developer --duration=5m)
 kubectl --token=$TOKEN get machines         # Should work
 kubectl --token=$TOKEN get policies         # Should work
 kubectl --token=$TOKEN delete machine example-machine  # Should fail (forbidden)
 
 # Test PowerUser (read-write, no delete)
-TOKEN=$(kubectl create token debug-control-poweruser --duration=5m)
+TOKEN=$(kubectl create token sreplane-poweruser --duration=5m)
 kubectl --token=$TOKEN get machines         # Should work
 kubectl --token=$TOKEN patch machine example-machine --type merge -p '{"spec":{}}' # Should work
 kubectl --token=$TOKEN delete machine example-machine  # Should fail (forbidden)
 
 # Test Admin (full access)
-TOKEN=$(kubectl create token debug-control-admin --duration=5m)
+TOKEN=$(kubectl create token sreplane-admin --duration=5m)
 kubectl --token=$TOKEN get machines         # Should work
 kubectl --token=$TOKEN delete machine example-machine  # Should work
 ```
@@ -141,15 +141,15 @@ Cluster-wide Resources:
   - Policies (cluster-wide)
 
 ServiceAccounts (in default namespace):
-  debug-control-developer
+  sreplane-developer
     └─ ClusterRoleBinding
         └─ ClusterRole (read-only)
   
-  debug-control-poweruser
+  sreplane-poweruser
     └─ ClusterRoleBinding
         └─ ClusterRole (read-write, no delete)
   
-  debug-control-admin
+  sreplane-admin
     └─ ClusterRoleBinding
         └─ ClusterRole (full access)
 ```
@@ -159,14 +159,14 @@ ServiceAccounts (in default namespace):
 ### "forbidden" errors when using tokens
 
 Check that:
-1. CRDs are installed (`kubectl get crds | grep debugcontrol.io`)
-2. RBAC manifest is applied (`kubectl get sa debug-control-developer`)
+1. CRDs are installed (`kubectl get crds | grep sreplane.io`)
+2. RBAC manifest is applied (`kubectl get sa sreplane-developer`)
 3. Token is valid and not expired
 4. Using correct ServiceAccount for desired permission level
 
 ```bash
 # Verify token permissions
-kubectl create token debug-control-developer --duration=1h | \
+kubectl create token sreplane-developer --duration=1h | \
   kubectl --token=- auth can-i get machines
 ```
 
@@ -175,7 +175,7 @@ kubectl create token debug-control-developer --duration=1h | \
 Increase token duration (max depends on your cluster configuration):
 
 ```bash
-kubectl create token debug-control-developer --duration=8760h  # 1 year
+kubectl create token sreplane-developer --duration=8760h  # 1 year
 ```
 
 ### Need to revoke access
@@ -183,7 +183,7 @@ kubectl create token debug-control-developer --duration=8760h  # 1 year
 Delete the ClusterRoleBinding for that user:
 
 ```bash
-kubectl delete clusterrolebinding debug-control-developer-binding
+kubectl delete clusterrolebinding sreplane-developer-binding
 ```
 
 ## Next Steps

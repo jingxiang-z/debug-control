@@ -1,4 +1,4 @@
--- Initial schema for Debug Control audit records
+-- Initial schema for SRE Plane audit records
 -- This table is designed to be append-only with immutability enforced
 -- at both application and database layers.
 
@@ -52,7 +52,7 @@ CREATE TRIGGER audit_no_delete
   FOR EACH ROW EXECUTE FUNCTION prevent_audit_modification();
 
 -- Comments for documentation
-COMMENT ON TABLE audit_records IS 'Immutable audit trail for all debug control operations';
+COMMENT ON TABLE audit_records IS 'Immutable audit trail for all SRE Plane operations';
 COMMENT ON COLUMN audit_records.actor IS 'User or service account that initiated the request';
 COMMENT ON COLUMN audit_records.machine IS 'Target machine where the operation was executed';
 COMMENT ON COLUMN audit_records.action IS 'Type of operation: exec or logs';

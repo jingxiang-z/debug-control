@@ -13,7 +13,7 @@
 
 Implement the [built-in catalog](diagnostics.md#built-in-catalog) as reviewed handlers. Prefer native libraries and structured OS interfaces. If a handler needs a utility, fix its executable and argument construction in code, invoke it directly and return only the defined fields. Never forward caller-supplied commands, flags, environment variables or paths. Enforce deadlines and result bounds locally. Adding an operation or source requires code review, tests and an agent release.
 
-Keep approved log streaming separate from the legacy unrestricted log handler. Reject unsupported operations on older agents without falling back to generic exec or arbitrary file reads.
+Keep approved log streaming separate from the legacy unrestricted log handler. Reject unsupported operations without falling back to generic exec or arbitrary file reads.
 
 Dispatch live inspection and DCGM diagnostics separately from the periodic evaluator. Only an explicitly authorized invasive request may reach the DCGM diagnostic runner. Enforce [exclusive access](diagnostics.md) locally. Serialize conflicting GPU collection and invasive testing. Skip conflicting ticks while a test runs and reject conflicting refreshes as busy. Continue heartbeats, let prior health expire normally and resume periodic checks after confirmed termination.
 

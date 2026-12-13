@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -132,7 +132,7 @@ func writeExecChunk(chunk *commonv1.ExecChunk) {
 	}
 }
 
-func registerCancelOnInterrupt(ctx context.Context, requestID string, client apiv1.DebugAPIServiceClient, cancel context.CancelFunc) {
+func registerCancelOnInterrupt(ctx context.Context, requestID string, client apiv1.OperatorServiceClient, cancel context.CancelFunc) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt)
 	go func() {

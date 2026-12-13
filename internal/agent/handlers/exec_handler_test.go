@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 )
 
 func newExecHandler(t *testing.T) (*ExecHandler, chan *agentv1.LinkMsg) {

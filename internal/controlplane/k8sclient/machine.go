@@ -17,7 +17,7 @@ import (
 var (
 	// machineGVR is the GroupVersionResource for Machine CRD
 	machineGVR = schema.GroupVersionResource{
-		Group:    "debugcontrol.io",
+		Group:    "sreplane.io",
 		Version:  "v1",
 		Resource: "machines",
 	}

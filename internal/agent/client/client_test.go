@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jingxiang-z/debug-control/internal/agent/audit"
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	"github.com/jingxiang-z/sreplane/internal/agent/audit"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
@@ -658,7 +658,7 @@ func TestClientRunHeartbeatLoop(t *testing.T) {
 }
 
 func TestClientConnectAndClose(t *testing.T) {
-	lis, stop := startTestDebugServer(t)
+	lis, stop := startTestAgentServer(t)
 	defer stop()
 
 	client := newClientForListener(t, lis, 10*time.Millisecond)
@@ -681,7 +681,7 @@ func TestClientConnectAndClose(t *testing.T) {
 }
 
 func TestClientConnectWithBackoffSuccess(t *testing.T) {
-	lis, stop := startTestDebugServer(t)
+	lis, stop := startTestAgentServer(t)
 	defer stop()
 
 	client := newClientForListener(t, lis, 10*time.Millisecond)
@@ -728,23 +728,23 @@ func TestClientConnectWithBackoffFailsAfterRetries(t *testing.T) {
 	}
 }
 
-type testDebugServer struct {
-	agentv1.UnimplementedDebugControlServiceServer
+type testAgentServer struct {
+	agentv1.UnimplementedAgentServiceServer
 }
 
-func (s *testDebugServer) Stream(stream agentv1.DebugControlService_StreamServer) error {
+func (s *testAgentServer) Stream(stream agentv1.AgentService_StreamServer) error {
 	<-stream.Context().Done()
 	return stream.Context().Err()
 }
 
 const bufconnSize = 1024 * 1024
 
-func startTestDebugServer(t *testing.T) (*bufconn.Listener, func()) {
+func startTestAgentServer(t *testing.T) (*bufconn.Listener, func()) {
 	t.Helper()
 
 	lis := bufconn.Listen(bufconnSize)
 	grpcServer := grpc.NewServer()
-	agentv1.RegisterDebugControlServiceServer(grpcServer, &testDebugServer{})
+	agentv1.RegisterAgentServiceServer(grpcServer, &testAgentServer{})
 
 	go func() {
 		if err := grpcServer.Serve(lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
@@ -788,7 +788,7 @@ func newClientForListener(t *testing.T, lis *bufconn.Listener, interval time.Dur
 }
 
 func TestClientRunStopsOnContextCancel(t *testing.T) {
-	lis, stop := startTestDebugServer(t)
+	lis, stop := startTestAgentServer(t)
 	defer stop()
 
 	client := newClientForListener(t, lis, 10*time.Millisecond)

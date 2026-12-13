@@ -3,7 +3,7 @@ package handlers
 import (
 	"log/slog"
 
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 )
 
 // CancelHandler handles cancellation requests.

@@ -141,7 +141,7 @@ func parseCondition(m map[string]interface{}) Condition {
 // toUnstructured converts a typed Machine to an unstructured Machine.
 func toUnstructured(m *Machine) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
-	u.SetAPIVersion("debugcontrol.io/v1")
+	u.SetAPIVersion("sreplane.io/v1")
 	u.SetKind("Machine")
 	u.SetName(m.Name)
 	u.SetLabels(m.Labels)

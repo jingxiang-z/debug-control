@@ -1,10 +1,10 @@
 # Control plane design
 
-The [MVP](../requirements/v2.md) extends the existing [agent stream](../../proto/agent/v1/service.proto) and [operator API](../../proto/api/v1/service.proto). Add typed report and refresh messages. Keep existing RPCs wire-compatible and apply the V2 permissions to legacy endpoints. Route bounded inspections and approved log streams directly through the dispatcher. End log collection on disconnect. A disconnected DiagnosticRun watcher only stops receiving updates.
+The [MVP](../requirements/v2.md) extends the existing [agent stream](../../proto/agent/v1/service.proto) and [operator API](../../proto/api/v1/service.proto). Add typed report and refresh messages. Apply V2 permissions to all RPCs, including generic exec and logs. Route bounded inspections and approved log streams directly through the dispatcher. End log collection on disconnect. A disconnected DiagnosticRun watcher only stops receiving updates.
 
 ## Ingestion
 
-Authenticate the agent connection and verify the report's machine identity before accepting data. The current metadata-only identity needs transport authentication before rollout. Extend the [Machine schema](../../k8s/crds/machine.yaml) with the [health model](health-model.md). Older agents provide connectivity only.
+Authenticate the agent connection and verify the report's machine identity before accepting data. The current metadata-only identity needs transport authentication before rollout. Extend the [Machine schema](../../k8s/crds/machine.yaml) with the [health model](health-model.md). A heartbeat alone only establishes connectivity.
 
 Merge heartbeat and evaluation updates independently. Reject duplicates and older observations. Use observation time for freshness so replaying a buffered result cannot prolong its life. Persist a compact summary without raw sensor data or a run history.
 

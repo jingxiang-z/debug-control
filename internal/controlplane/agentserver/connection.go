@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

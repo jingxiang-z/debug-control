@@ -10,7 +10,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
-// Client provides access to Kubernetes API operations for Debug Control.
+// Client provides access to Kubernetes API operations for SRE Plane.
 type Client struct {
 	config        *rest.Config
 	dynamicClient dynamic.Interface

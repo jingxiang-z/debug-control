@@ -485,7 +485,7 @@ const file_common_v1_stream_proto_rawDesc = "" +
 	"\n" +
 	"\x06STDOUT\x10\x01\x12\n" +
 	"\n" +
-	"\x06STDERR\x10\x02BCZAgithub.com/jingxiang-z/debug-control/pkg/proto/common/v1;commonv1b\x06proto3"
+	"\x06STDERR\x10\x02B>Z<github.com/jingxiang-z/sreplane/pkg/proto/common/v1;commonv1b\x06proto3"
 
 var (
 	file_common_v1_stream_proto_rawDescOnce sync.Once

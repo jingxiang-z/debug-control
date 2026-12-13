@@ -9,7 +9,7 @@ import (
 func TestPolicyFromUnstructured(t *testing.T) {
 	obj := &unstructured.Unstructured{
 		Object: map[string]interface{}{
-			"apiVersion": "debugcontrol.io/v1",
+			"apiVersion": "sreplane.io/v1",
 			"kind":       "Policy",
 			"metadata": map[string]interface{}{
 				"name": "default-policy",

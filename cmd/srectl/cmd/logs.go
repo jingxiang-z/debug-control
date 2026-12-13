@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 	"github.com/spf13/cobra"
 )
 

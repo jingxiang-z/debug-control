@@ -2,13 +2,21 @@
 
 SRE Plane helps operators find NVIDIA GPU machines that need attention, inspect the findings and check again after a repair.
 
-**Project status** — The current Go implementation is Debug Control v1. It supports machine inventory, remote command execution, log streaming, cancellation and audit queries. Its heartbeat reports connectivity. Passive GPU health evaluation, typed active diagnostics and the new binary names are planned for the [V2 MVP](docs/requirements/v2.md).
+**Project status** — The current implementation supports machine inventory, remote command execution, log streaming, cancellation and audit queries. Its heartbeat reports connectivity. Passive GPU health evaluation and typed active diagnostics are planned for the [V2 MVP](docs/requirements/v2.md).
 
-| Role | Current binary | Proposed V2 name |
-| --- | --- | --- |
-| Control plane | [debugcontrol](cmd/debugcontrol/main.go) | `sre-server` |
-| Host agent | [debugd](cmd/debugd/main.go) | `sre-agent` |
-| Operator CLI | [debugctl](cmd/debugctl/main.go) | `srectl` |
+| Role | Binary |
+| --- | --- |
+| Control plane | [sreplane](cmd/sreplane/main.go) |
+| Host agent | [sred](cmd/sred/main.go) |
+| Operator CLI | [srectl](cmd/srectl/main.go) |
+
+## Breaking rename
+
+Upgrade all three components together. SRE Plane uses the Go module `github.com/jingxiang-z/sreplane` and the gRPC services `api.v1.OperatorService` and `agent.v1.AgentService`. Update client bindings and deployment commands.
+
+- Configure the CLI with `SRECTL_SERVER`, `SRECTL_TOKEN`, `SRECTL_KUBECONFIG`, `SRECTL_TIMEOUT`, `SRECTL_CONNECT_TIMEOUT` and `SRECTL_OUTPUT`.
+- Install the `sreplane.io/v1` CRDs and recreate Machine and Policy resources under the new group. Update RBAC and service account references.
+- The default PostgreSQL database is `sreplane`. Use `-audit-dsn` to select an existing database. The agent queue lives at `/var/lib/sred/audit.queue`. The rename does not migrate resources or audit data automatically.
 
 ## Documentation
 
@@ -27,7 +35,7 @@ Use Linux, Go 1.24.11 or later, a C compiler and systemd development headers for
 ```sh
 make build
 make test
-bin/debugctl --help
+bin/srectl --help
 ```
 
 After editing [protobuf definitions](proto), use `make proto` with the tool versions in the [Makefile](Makefile).
@@ -41,12 +49,12 @@ The server uses the Kubernetes [Machine and Policy CRDs](k8s/crds) and Kubernete
 With a configured server, credentials and connected machine, substitute the registered machine ID for `node-001`.
 
 ```sh
-debugctl machines list --selector=env=prod
-debugctl machines get node-001
-debugctl exec --machine=node-001 -- ps aux
-debugctl logs /var/log/app.log --machine=node-001 --tail=100
-debugctl logs --journal-unit=nginx.service --machine=node-001 --follow
-debugctl audit list --machine=node-001
+srectl machines list --selector=env=prod
+srectl machines get node-001
+srectl exec --machine=node-001 -- ps aux
+srectl logs /var/log/app.log --machine=node-001 --tail=100
+srectl logs --journal-unit=nginx.service --machine=node-001 --follow
+srectl audit list --machine=node-001
 ```
 
 ## License

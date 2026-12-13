@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jingxiang-z/debug-control/internal/agent/executor"
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	"github.com/jingxiang-z/sreplane/internal/agent/executor"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 )
 
 // ExecHandler handles command execution requests.

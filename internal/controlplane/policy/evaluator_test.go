@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jingxiang-z/debug-control/internal/auth"
-	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
+	"github.com/jingxiang-z/sreplane/internal/auth"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

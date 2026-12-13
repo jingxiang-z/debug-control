@@ -8,8 +8,8 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -17,7 +17,7 @@ import (
 
 // Stream handles the bidirectional gRPC stream maintained between the control plane and an agent.
 // This method manages both sending and receiving messages concurrently using separate goroutines.
-func (s *Server) Stream(stream agentv1.DebugControlService_StreamServer) error {
+func (s *Server) Stream(stream agentv1.AgentService_StreamServer) error {
 	streamCtx := stream.Context()
 	peerAddr := peerAddress(streamCtx)
 	s.logger.Info("agent stream connected", "peer", peerAddr)
@@ -81,7 +81,7 @@ func (s *Server) Stream(stream agentv1.DebugControlService_StreamServer) error {
 }
 
 // runReceiveLoop handles receiving messages from the agent stream.
-func (s *Server) runReceiveLoop(stream agentv1.DebugControlService_StreamServer, machineID, peerAddr string, sendCh chan *agentv1.LinkMsg, errCh chan error) {
+func (s *Server) runReceiveLoop(stream agentv1.AgentService_StreamServer, machineID, peerAddr string, sendCh chan *agentv1.LinkMsg, errCh chan error) {
 	for {
 		msg, err := stream.Recv()
 		if err != nil {
@@ -105,7 +105,7 @@ func (s *Server) runReceiveLoop(stream agentv1.DebugControlService_StreamServer,
 }
 
 // runSendLoop handles sending messages to the agent stream.
-func (s *Server) runSendLoop(stream agentv1.DebugControlService_StreamServer, machineID, peerAddr string, sendCh chan *agentv1.LinkMsg, ctx context.Context, errCh chan error) {
+func (s *Server) runSendLoop(stream agentv1.AgentService_StreamServer, machineID, peerAddr string, sendCh chan *agentv1.LinkMsg, ctx context.Context, errCh chan error) {
 	for {
 		select {
 		case <-ctx.Done():

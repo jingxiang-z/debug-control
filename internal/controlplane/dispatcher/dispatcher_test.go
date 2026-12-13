@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jingxiang-z/debug-control/internal/controlplane/auditlog"
-	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
-	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 )
 
 type fakeAgentSender struct {

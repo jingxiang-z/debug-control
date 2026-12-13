@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jingxiang-z/debug-control/internal/agent/audit"
-	"github.com/jingxiang-z/debug-control/internal/agent/handlers"
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
+	"github.com/jingxiang-z/sreplane/internal/agent/audit"
+	"github.com/jingxiang-z/sreplane/internal/agent/handlers"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
@@ -26,7 +26,7 @@ const (
 	defaultAuditQueueSize = 1000
 
 	// defaultAuditQueuePath is the default path for the audit queue file
-	defaultAuditQueuePath = "/var/lib/debugd/audit.queue"
+	defaultAuditQueuePath = "/var/lib/sred/audit.queue"
 
 	// defaultReconnectBaseDelay is the initial delay before reconnection attempts
 	defaultReconnectBaseDelay = 1 * time.Second
@@ -63,8 +63,8 @@ type Client struct {
 
 	// gRPC connection and stream
 	conn   *grpc.ClientConn
-	stream agentv1.DebugControlService_StreamClient
-	client agentv1.DebugControlServiceClient
+	stream agentv1.AgentService_StreamClient
+	client agentv1.AgentServiceClient
 
 	// Communication channels
 	sendCh chan *agentv1.LinkMsg
@@ -188,7 +188,7 @@ func (c *Client) Connect(ctx context.Context) error {
 	}
 
 	c.conn = conn
-	c.client = agentv1.NewDebugControlServiceClient(conn)
+	c.client = agentv1.NewAgentServiceClient(conn)
 
 	// Attach machine-id metadata to stream context
 	md := metadata.New(map[string]string{

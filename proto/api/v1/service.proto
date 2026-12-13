@@ -1,16 +1,16 @@
 syntax = "proto3";
 package api.v1;
 
-option go_package = "github.com/jingxiang-z/debug-control/pkg/proto/api/v1;apiv1";
+option go_package = "github.com/jingxiang-z/sreplane/pkg/proto/api/v1;apiv1";
 
 import "google/protobuf/timestamp.proto";
 import "common/v1/stream.proto";
 
 // ======================================
 // Public CLI-facing backend service
-// Consumed by `debugctl`. Server streaming for exec/logs.
+// Consumed by `srectl`. Server streaming for exec/logs.
 // ======================================
-service DebugAPIService {
+service OperatorService {
   // Inventory
   rpc ListMachines(ListMachinesReq) returns (ListMachinesRes);
   rpc GetMachine(GetMachineReq) returns (Machine);

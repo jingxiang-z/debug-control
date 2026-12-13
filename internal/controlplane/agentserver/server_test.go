@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"

@@ -8,8 +8,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/jingxiang-z/debug-control/internal/agent/client"
-	"github.com/jingxiang-z/debug-control/internal/agent/machine"
+	"github.com/jingxiang-z/sreplane/internal/agent/client"
+	"github.com/jingxiang-z/sreplane/internal/agent/machine"
 )
 
 var (
@@ -41,7 +41,7 @@ func main() {
 		Level: level,
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stdout, opts))
-	logger.Info("starting debugd agent", "version", agentVersion, "log_level", *logLevel)
+	logger.Info("starting sred", "version", agentVersion, "log_level", *logLevel)
 
 	// Get machine ID
 	mid := *machineID

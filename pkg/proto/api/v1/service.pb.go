@@ -7,7 +7,7 @@
 package apiv1
 
 import (
-	v1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	v1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -1175,7 +1175,7 @@ const file_api_v1_service_proto_rawDesc = "" +
 	"\x12cancellation_actor\x18\x10 \x01(\tR\x11cancellationActor\x12%\n" +
 	"\x0eoriginal_actor\x18\x11 \x01(\tR\roriginalActor\x12%\n" +
 	"\x0ftime_to_kill_ms\x18\x12 \x01(\rR\ftimeToKillMs2\xd7\x02\n" +
-	"\x0fDebugAPIService\x12@\n" +
+	"\x0fOperatorService\x12@\n" +
 	"\fListMachines\x12\x17.api.v1.ListMachinesReq\x1a\x17.api.v1.ListMachinesRes\x124\n" +
 	"\n" +
 	"GetMachine\x12\x15.api.v1.GetMachineReq\x1a\x0f.api.v1.Machine\x123\n" +
@@ -1183,7 +1183,7 @@ const file_api_v1_service_proto_rawDesc = "" +
 	"\x04Logs\x12\x0f.api.v1.LogsReq\x1a\x10.api.v1.LogEvent0\x01\x12.\n" +
 	"\x06Cancel\x12\x11.api.v1.CancelReq\x1a\x11.api.v1.CancelRes\x12:\n" +
 	"\n" +
-	"ListAudits\x12\x15.api.v1.ListAuditsReq\x1a\x15.api.v1.ListAuditsResB=Z;github.com/jingxiang-z/debug-control/pkg/proto/api/v1;apiv1b\x06proto3"
+	"ListAudits\x12\x15.api.v1.ListAuditsReq\x1a\x15.api.v1.ListAuditsResB8Z6github.com/jingxiang-z/sreplane/pkg/proto/api/v1;apiv1b\x06proto3"
 
 var (
 	file_api_v1_service_proto_rawDescOnce sync.Once
@@ -1231,18 +1231,18 @@ var file_api_v1_service_proto_depIdxs = []int32{
 	14, // 8: api.v1.AuditRecord.start_ts:type_name -> google.protobuf.Timestamp
 	14, // 9: api.v1.AuditRecord.end_ts:type_name -> google.protobuf.Timestamp
 	14, // 10: api.v1.AuditRecord.recorded_ts:type_name -> google.protobuf.Timestamp
-	0,  // 11: api.v1.DebugAPIService.ListMachines:input_type -> api.v1.ListMachinesReq
-	2,  // 12: api.v1.DebugAPIService.GetMachine:input_type -> api.v1.GetMachineReq
-	4,  // 13: api.v1.DebugAPIService.Exec:input_type -> api.v1.ExecCommandReq
-	6,  // 14: api.v1.DebugAPIService.Logs:input_type -> api.v1.LogsReq
-	8,  // 15: api.v1.DebugAPIService.Cancel:input_type -> api.v1.CancelReq
-	10, // 16: api.v1.DebugAPIService.ListAudits:input_type -> api.v1.ListAuditsReq
-	1,  // 17: api.v1.DebugAPIService.ListMachines:output_type -> api.v1.ListMachinesRes
-	3,  // 18: api.v1.DebugAPIService.GetMachine:output_type -> api.v1.Machine
-	5,  // 19: api.v1.DebugAPIService.Exec:output_type -> api.v1.ExecEvent
-	7,  // 20: api.v1.DebugAPIService.Logs:output_type -> api.v1.LogEvent
-	9,  // 21: api.v1.DebugAPIService.Cancel:output_type -> api.v1.CancelRes
-	11, // 22: api.v1.DebugAPIService.ListAudits:output_type -> api.v1.ListAuditsRes
+	0,  // 11: api.v1.OperatorService.ListMachines:input_type -> api.v1.ListMachinesReq
+	2,  // 12: api.v1.OperatorService.GetMachine:input_type -> api.v1.GetMachineReq
+	4,  // 13: api.v1.OperatorService.Exec:input_type -> api.v1.ExecCommandReq
+	6,  // 14: api.v1.OperatorService.Logs:input_type -> api.v1.LogsReq
+	8,  // 15: api.v1.OperatorService.Cancel:input_type -> api.v1.CancelReq
+	10, // 16: api.v1.OperatorService.ListAudits:input_type -> api.v1.ListAuditsReq
+	1,  // 17: api.v1.OperatorService.ListMachines:output_type -> api.v1.ListMachinesRes
+	3,  // 18: api.v1.OperatorService.GetMachine:output_type -> api.v1.Machine
+	5,  // 19: api.v1.OperatorService.Exec:output_type -> api.v1.ExecEvent
+	7,  // 20: api.v1.OperatorService.Logs:output_type -> api.v1.LogEvent
+	9,  // 21: api.v1.OperatorService.Cancel:output_type -> api.v1.CancelRes
+	11, // 22: api.v1.OperatorService.ListAudits:output_type -> api.v1.ListAuditsRes
 	17, // [17:23] is the sub-list for method output_type
 	11, // [11:17] is the sub-list for method input_type
 	11, // [11:11] is the sub-list for extension type_name

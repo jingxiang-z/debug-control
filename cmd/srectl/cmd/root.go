@@ -13,8 +13,8 @@ var (
 
 func newRootCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:           "debugctl",
-		Short:         "Debug Control CLI for interacting with the control plane",
+		Use:           "srectl",
+		Short:         "SRE Plane command-line client",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}

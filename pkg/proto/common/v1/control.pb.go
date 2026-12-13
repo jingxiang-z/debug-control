@@ -216,7 +216,7 @@ const file_common_v1_control_proto_rawDesc = "" +
 	"\vBAD_REQUEST\x10\x01\x12\x10\n" +
 	"\fUNAUTHORIZED\x10\x02\x12\r\n" +
 	"\tTRANSIENT\x10\x03\x12\f\n" +
-	"\bINTERNAL\x10\x04BCZAgithub.com/jingxiang-z/debug-control/pkg/proto/common/v1;commonv1b\x06proto3"
+	"\bINTERNAL\x10\x04B>Z<github.com/jingxiang-z/sreplane/pkg/proto/common/v1;commonv1b\x06proto3"
 
 var (
 	file_common_v1_control_proto_rawDescOnce sync.Once

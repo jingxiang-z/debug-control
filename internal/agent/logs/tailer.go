@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
-	aglimiter "github.com/jingxiang-z/debug-control/internal/agent/limiter"
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	aglimiter "github.com/jingxiang-z/sreplane/internal/agent/limiter"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 )
 
 var fsnotifyNewWatcher = fsnotify.NewWatcher

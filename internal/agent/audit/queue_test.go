@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 )
 
 func TestQueue_EnqueueDequeue(t *testing.T) {

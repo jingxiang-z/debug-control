@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"strings"
 
+	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
+
 	authv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -196,7 +198,7 @@ func nilTokenError(reason string) (string, error) {
 }
 
 func requiresAuth(fullMethod string) bool {
-	return strings.HasPrefix(fullMethod, "/api.v1.DebugAPIService/")
+	return strings.HasPrefix(fullMethod, "/"+apiv1.OperatorService_ServiceDesc.ServiceName+"/")
 }
 
 type contextualServerStream struct {

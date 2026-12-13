@@ -1,4 +1,4 @@
-module github.com/jingxiang-z/debug-control
+module github.com/jingxiang-z/sreplane
 
 go 1.24.11
 

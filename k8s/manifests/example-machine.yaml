@@ -1,4 +1,4 @@
-apiVersion: debugcontrol.io/v1
+apiVersion: sreplane.io/v1
 kind: Machine
 metadata:
   name: web-server-01

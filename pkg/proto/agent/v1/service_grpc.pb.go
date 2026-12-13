@@ -19,31 +19,31 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	DebugControlService_Stream_FullMethodName = "/agent.v1.DebugControlService/Stream"
+	AgentService_Stream_FullMethodName = "/agent.v1.AgentService/Stream"
 )
 
-// DebugControlServiceClient is the client API for DebugControlService service.
+// AgentServiceClient is the client API for AgentService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // ======================================
 // Agent-facing backend service
 // ======================================
-type DebugControlServiceClient interface {
+type AgentServiceClient interface {
 	Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[LinkMsg, LinkMsg], error)
 }
 
-type debugControlServiceClient struct {
+type agentServiceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewDebugControlServiceClient(cc grpc.ClientConnInterface) DebugControlServiceClient {
-	return &debugControlServiceClient{cc}
+func NewAgentServiceClient(cc grpc.ClientConnInterface) AgentServiceClient {
+	return &agentServiceClient{cc}
 }
 
-func (c *debugControlServiceClient) Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[LinkMsg, LinkMsg], error) {
+func (c *agentServiceClient) Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[LinkMsg, LinkMsg], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &DebugControlService_ServiceDesc.Streams[0], DebugControlService_Stream_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &AgentService_ServiceDesc.Streams[0], AgentService_Stream_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -52,69 +52,69 @@ func (c *debugControlServiceClient) Stream(ctx context.Context, opts ...grpc.Cal
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type DebugControlService_StreamClient = grpc.BidiStreamingClient[LinkMsg, LinkMsg]
+type AgentService_StreamClient = grpc.BidiStreamingClient[LinkMsg, LinkMsg]
 
-// DebugControlServiceServer is the server API for DebugControlService service.
-// All implementations must embed UnimplementedDebugControlServiceServer
+// AgentServiceServer is the server API for AgentService service.
+// All implementations must embed UnimplementedAgentServiceServer
 // for forward compatibility.
 //
 // ======================================
 // Agent-facing backend service
 // ======================================
-type DebugControlServiceServer interface {
+type AgentServiceServer interface {
 	Stream(grpc.BidiStreamingServer[LinkMsg, LinkMsg]) error
-	mustEmbedUnimplementedDebugControlServiceServer()
+	mustEmbedUnimplementedAgentServiceServer()
 }
 
-// UnimplementedDebugControlServiceServer must be embedded to have
+// UnimplementedAgentServiceServer must be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedDebugControlServiceServer struct{}
+type UnimplementedAgentServiceServer struct{}
 
-func (UnimplementedDebugControlServiceServer) Stream(grpc.BidiStreamingServer[LinkMsg, LinkMsg]) error {
+func (UnimplementedAgentServiceServer) Stream(grpc.BidiStreamingServer[LinkMsg, LinkMsg]) error {
 	return status.Error(codes.Unimplemented, "method Stream not implemented")
 }
-func (UnimplementedDebugControlServiceServer) mustEmbedUnimplementedDebugControlServiceServer() {}
-func (UnimplementedDebugControlServiceServer) testEmbeddedByValue()                             {}
+func (UnimplementedAgentServiceServer) mustEmbedUnimplementedAgentServiceServer() {}
+func (UnimplementedAgentServiceServer) testEmbeddedByValue()                      {}
 
-// UnsafeDebugControlServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to DebugControlServiceServer will
+// UnsafeAgentServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to AgentServiceServer will
 // result in compilation errors.
-type UnsafeDebugControlServiceServer interface {
-	mustEmbedUnimplementedDebugControlServiceServer()
+type UnsafeAgentServiceServer interface {
+	mustEmbedUnimplementedAgentServiceServer()
 }
 
-func RegisterDebugControlServiceServer(s grpc.ServiceRegistrar, srv DebugControlServiceServer) {
-	// If the following call panics, it indicates UnimplementedDebugControlServiceServer was
+func RegisterAgentServiceServer(s grpc.ServiceRegistrar, srv AgentServiceServer) {
+	// If the following call panics, it indicates UnimplementedAgentServiceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&DebugControlService_ServiceDesc, srv)
+	s.RegisterService(&AgentService_ServiceDesc, srv)
 }
 
-func _DebugControlService_Stream_Handler(srv interface{}, stream grpc.ServerStream) error {
-	return srv.(DebugControlServiceServer).Stream(&grpc.GenericServerStream[LinkMsg, LinkMsg]{ServerStream: stream})
+func _AgentService_Stream_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(AgentServiceServer).Stream(&grpc.GenericServerStream[LinkMsg, LinkMsg]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type DebugControlService_StreamServer = grpc.BidiStreamingServer[LinkMsg, LinkMsg]
+type AgentService_StreamServer = grpc.BidiStreamingServer[LinkMsg, LinkMsg]
 
-// DebugControlService_ServiceDesc is the grpc.ServiceDesc for DebugControlService service.
+// AgentService_ServiceDesc is the grpc.ServiceDesc for AgentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var DebugControlService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "agent.v1.DebugControlService",
-	HandlerType: (*DebugControlServiceServer)(nil),
+var AgentService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "agent.v1.AgentService",
+	HandlerType: (*AgentServiceServer)(nil),
 	Methods:     []grpc.MethodDesc{},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Stream",
-			Handler:       _DebugControlService_Stream_Handler,
+			Handler:       _AgentService_Stream_Handler,
 			ServerStreams: true,
 			ClientStreams: true,
 		},

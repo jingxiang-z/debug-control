@@ -15,7 +15,7 @@ import (
 
 var (
 	policyGVR = schema.GroupVersionResource{
-		Group:    "debugcontrol.io",
+		Group:    "sreplane.io",
 		Version:  "v1",
 		Resource: "policies",
 	}

@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"io"
 
-	aglimiter "github.com/jingxiang-z/debug-control/internal/agent/limiter"
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	aglimiter "github.com/jingxiang-z/sreplane/internal/agent/limiter"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 )
 
 // StreamOutput reads from reader and sends chunks via callback.

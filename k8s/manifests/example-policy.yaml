@@ -1,4 +1,4 @@
-apiVersion: debugcontrol.io/v1
+apiVersion: sreplane.io/v1
 kind: Policy
 metadata:
   name: default-policy
@@ -47,18 +47,18 @@ spec:
     - kind: Group
       name: admins
     - kind: User
-      name: system:serviceaccount:default:debug-control-admin
+      name: system:serviceaccount:default:sreplane-admin
   - role: poweruser
     subjects:
     - kind: Group
       name: powerusers
     - kind: User
-      name: system:serviceaccount:default:debug-control-poweruser
+      name: system:serviceaccount:default:sreplane-poweruser
   - role: developer
     subjects:
     - kind: Group
       name: developers
     - kind: User
-      name: system:serviceaccount:default:debug-control-developer
+      name: system:serviceaccount:default:sreplane-developer
   defaultRole: developer
   emergencyLockdown: false

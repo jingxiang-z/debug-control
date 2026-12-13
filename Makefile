@@ -15,9 +15,9 @@ all: proto build
 build:
 	@echo "Building binaries..."
 	@mkdir -p bin
-	@go build -o bin/debugctl ./cmd/debugctl
-	@go build -o bin/debugd ./cmd/debugd
-	@go build -o bin/debugcontrol ./cmd/debugcontrol
+	@go build -o bin/srectl ./cmd/srectl
+	@go build -o bin/sred ./cmd/sred
+	@go build -o bin/sreplane ./cmd/sreplane
 	@echo "Build complete: bin/"
 
 # Generate protobuf code
@@ -75,7 +75,7 @@ clean:
 
 # Show help
 help:
-	@echo "Debug Control Makefile"
+	@echo "SRE Plane Makefile"
 	@echo ""
 	@echo "Targets:"
 	@echo "  all            - Generate proto and build binaries (default)"

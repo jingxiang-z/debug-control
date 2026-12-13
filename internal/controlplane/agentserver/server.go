@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jingxiang-z/debug-control/internal/controlplane/k8sclient"
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 	"google.golang.org/grpc/peer"
 )
 
@@ -27,7 +27,7 @@ const (
 	statusUpdateChannelBuffer = 50
 )
 
-// Config configures the DebugControl gRPC server.
+// Config configures the SRE Plane gRPC server.
 type Config struct {
 	// Logger provides structured logs for server events. If nil, slog.Default() is used.
 	Logger *slog.Logger
@@ -47,9 +47,9 @@ type MessageHandler interface {
 	HandleLogTrailer(machineID string, trailer *commonv1.LogTrailer)
 }
 
-// Server implements the agent.v1.DebugControlService gRPC service.
+// Server implements the agent.v1.AgentService gRPC service.
 type Server struct {
-	agentv1.UnimplementedDebugControlServiceServer
+	agentv1.UnimplementedAgentServiceServer
 
 	logger        *slog.Logger
 	machineClient k8sclient.MachineClient

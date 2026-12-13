@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/coreos/go-systemd/v22/sdjournal"
-	aglimiter "github.com/jingxiang-z/debug-control/internal/agent/limiter"
-	agentv1 "github.com/jingxiang-z/debug-control/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/debug-control/pkg/proto/common/v1"
+	aglimiter "github.com/jingxiang-z/sreplane/internal/agent/limiter"
+	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 )
 
 // JournalTailer streams logs from journald.

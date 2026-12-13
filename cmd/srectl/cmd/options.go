@@ -37,18 +37,18 @@ type options struct {
 
 func newOptions() *options {
 	return &options{
-		Server:         getEnv("DEBUGCTL_SERVER", defaultServer),
-		RequestTimeout: parseDurationEnv("DEBUGCTL_TIMEOUT", defaultRequestTimeout),
-		DialTimeout:    parseDurationEnv("DEBUGCTL_CONNECT_TIMEOUT", defaultDialTimeout),
-		OutputFormat:   strings.ToLower(getEnv("DEBUGCTL_OUTPUT", defaultOutputFormat)),
-		Token:          os.Getenv("DEBUGCTL_TOKEN"),
-		Kubeconfig:     os.Getenv("DEBUGCTL_KUBECONFIG"),
+		Server:         getEnv("SRECTL_SERVER", defaultServer),
+		RequestTimeout: parseDurationEnv("SRECTL_TIMEOUT", defaultRequestTimeout),
+		DialTimeout:    parseDurationEnv("SRECTL_CONNECT_TIMEOUT", defaultDialTimeout),
+		OutputFormat:   strings.ToLower(getEnv("SRECTL_OUTPUT", defaultOutputFormat)),
+		Token:          os.Getenv("SRECTL_TOKEN"),
+		Kubeconfig:     os.Getenv("SRECTL_KUBECONFIG"),
 	}
 }
 
 func (o *options) bindFlags(cmd *cobra.Command) {
 	flags := cmd.PersistentFlags()
-	flags.StringVar(&o.Server, "server", o.Server, "Debug Control API address (host:port or scheme://host:port)")
+	flags.StringVar(&o.Server, "server", o.Server, "SRE Plane API address (host:port or scheme://host:port)")
 	flags.DurationVar(&o.RequestTimeout, "request-timeout", o.RequestTimeout, "Per-request timeout")
 	flags.DurationVar(&o.DialTimeout, "connect-timeout", o.DialTimeout, "gRPC dial timeout")
 	flags.StringVar(&o.OutputFormat, "output", o.OutputFormat, "Output format: human or json")

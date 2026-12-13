@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
+	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
 	"github.com/spf13/cobra"
 )
 

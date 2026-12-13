@@ -1,7 +1,7 @@
 package k8sclient
 
 import (
-	apiv1 "github.com/jingxiang-z/debug-control/pkg/proto/api/v1"
+	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
