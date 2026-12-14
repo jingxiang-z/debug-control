@@ -1,0 +1,72 @@
+# Set the published server image explicitly for each deployment.
+image:
+  repository: ""
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+service:
+  type: ClusterIP
+  port: 8443
+  # Optional fixed port when type is NodePort; otherwise Kubernetes allocates it.
+  nodePort: null
+
+# Connections and dispatch live in one server process; replicas are fixed at one.
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Existing Secret in the release namespace containing a PostgreSQL URI.
+audit:
+  enabled: true
+  existingSecret: ""
+  dsnKey: dsn
+  migrations:
+    enabled: true
+    image: postgres:16-bookworm
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+
+# Optional single-instance PostgreSQL. Leave disabled to use an external DB.
+# audit.existingSecret must contain both its password and a DSN for this DB.
+postgresql:
+  enabled: false
+  image: postgres:16-bookworm
+  database: sreplane
+  username: sreplane
+  passwordKey: password
+  storage:
+    size: 10Gi
+    storageClassName: null
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    seccompProfile:
+      type: RuntimeDefault
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 1Gi
+
+# No operator access is granted until an identity is explicitly configured.
+admin:
+  # Creates <server-name>-admin and grants it the admin role.
+  # Issue short-lived credentials with kubectl create token.
+  createServiceAccount: false
+  # Kubernetes RBAC subjects: User, Group, or ServiceAccount.
+  # ServiceAccount subjects must include their namespace.
+  subjects: []

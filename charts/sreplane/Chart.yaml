@@ -1,0 +1,6 @@
+apiVersion: v2
+name: sreplane
+description: SRE Plane control plane with audit storage and Kubernetes RBAC
+type: application
+version: 0.1.0
+appVersion: "0.1.0-dev"

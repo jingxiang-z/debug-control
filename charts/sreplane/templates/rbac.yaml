@@ -1,0 +1,47 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "sreplane.name" . }}
+  labels:
+    {{- include "sreplane.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "sreplane.rbacName" . }}-server
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+  - apiGroups: [sreplane.io]
+    resources: [machines]
+    verbs: [get, list, create]
+  - apiGroups: [sreplane.io]
+    resources: [machines/status]
+    verbs: [update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "sreplane.rbacName" . }}-server
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "sreplane.rbacName" . }}-server
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "sreplane.name" . }}
+    namespace: {{ .Release.Namespace }}
+{{- range $role := list "viewer" "operator" "admin" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "sreplane.rbacName" $ }}-{{ $role }}
+rules:
+  {{- $definition := $.Files.Get (printf "files/rbac/%s.yaml" $role) | fromYaml }}
+  {{- toYaml $definition.rules | nindent 2 }}
+{{- end }}

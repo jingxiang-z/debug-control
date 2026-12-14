@@ -1,0 +1,38 @@
+# Linux: host networking reaches Kind's loopback-only port mapping.
+x-agent: &agent
+  image: sred:dev
+  network_mode: host
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  read_only: true
+  tmpfs:
+    - /tmp:uid=65532,gid=65532
+
+services:
+  agent-1:
+    <<: *agent
+    hostname: agent-1
+    command: ["-control-plane=127.0.0.1:18443", "-machine-id=00000000000000000000000000000001"]
+    volumes:
+      - agent-1-data:/var/lib/sred
+      - ./fixtures:/var/log/sred-demo:ro
+  agent-2:
+    <<: *agent
+    hostname: agent-2
+    command: ["-control-plane=127.0.0.1:18443", "-machine-id=00000000000000000000000000000002"]
+    volumes:
+      - agent-2-data:/var/lib/sred
+      - ./fixtures:/var/log/sred-demo:ro
+  agent-3:
+    <<: *agent
+    hostname: agent-3
+    command: ["-control-plane=127.0.0.1:18443", "-machine-id=00000000000000000000000000000003"]
+    volumes:
+      - agent-3-data:/var/lib/sred
+      - ./fixtures:/var/log/sred-demo:ro
+
+volumes:
+  agent-1-data:
+  agent-2-data:
+  agent-3-data:

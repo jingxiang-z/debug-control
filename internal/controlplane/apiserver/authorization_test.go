@@ -69,7 +69,7 @@ func TestV1Roles(t *testing.T) {
 		audits, admin bool
 	}{{"viewer", false, false}, {"operator", true, false}, {"admin", true, true}} {
 		t.Run(tc.role, func(t *testing.T) {
-			raw, err := os.ReadFile("../../../k8s/rbac/" + tc.role + ".yaml")
+			raw, err := os.ReadFile("../../../charts/sreplane/files/rbac/" + tc.role + ".yaml")
 			if err != nil {
 				t.Fatal(err)
 			}

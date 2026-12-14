@@ -1,0 +1,11 @@
+.git
+.dev
+bin
+charts
+dev
+.aws
+.codex
+.agents
+.kube
+.env
+.env.*

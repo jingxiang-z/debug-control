@@ -1,0 +1,19 @@
+# Local overrides for the same chart used in deployed environments.
+image:
+  repository: sreplane
+  tag: dev
+  pullPolicy: Never
+service:
+  type: NodePort
+  nodePort: 30443
+audit:
+  existingSecret: sreplane-audit
+postgresql:
+  enabled: true
+  storage:
+    size: 1Gi
+  resources:
+    limits:
+      memory: 512Mi
+admin:
+  createServiceAccount: true

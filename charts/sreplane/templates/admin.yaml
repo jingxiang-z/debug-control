@@ -1,0 +1,31 @@
+{{- if .Values.admin.createServiceAccount }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "sreplane.name" . }}-admin
+  labels:
+    {{- include "sreplane.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+{{- end }}
+{{- if or .Values.admin.createServiceAccount .Values.admin.subjects }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "sreplane.rbacName" . }}-admin
+  labels:
+    {{- include "sreplane.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "sreplane.rbacName" . }}-admin
+subjects:
+  {{- if .Values.admin.createServiceAccount }}
+  - kind: ServiceAccount
+    name: {{ include "sreplane.name" . }}-admin
+    namespace: {{ .Release.Namespace }}
+  {{- end }}
+  {{- with .Values.admin.subjects }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- end }}

@@ -32,11 +32,26 @@ bin/srectl --help
 
 After editing [protobuf definitions](proto), use `make proto` with the tool versions in the [Makefile](Makefile).
 
-The server uses Kubernetes TokenReview, SubjectAccessReview and the [Machine CRD](k8s/crds/machines.generated.yaml). See the [Kubernetes guide](k8s/README.md) for installation, RBAC and CRD generation.
+The server uses Kubernetes TokenReview, SubjectAccessReview and the [Machine CRD](charts/sreplane/crds/machines.generated.yaml). See the [server Helm chart](charts/sreplane/README.md) for installation, RBAC and CRD generation.
 
-Apply the [PostgreSQL audit migrations](db/migrations) in numeric order before starting the server with auditing enabled. Audit storage is enabled by default and can be disabled for local development with `-audit-dsn=""`.
+The Helm chart applies the [PostgreSQL audit migrations](charts/sreplane/files/migrations) automatically. When running the server directly with auditing enabled, apply them in numeric order first. Audit storage is enabled by default and can be disabled for local development with `-audit-dsn=""`.
 
 **Development only** — The current server and agent use plaintext gRPC. TokenReview applies to the operator API. The agent stream does not yet authenticate machine identity. Keep the deployment isolated.
+
+## Local development environment
+
+On Linux with Docker, Compose, Kind, Helm, kubectl and Go installed:
+
+```sh
+make dev-up
+source .dev/env.sh
+bin/srectl machines list
+```
+
+This runs the server and PostgreSQL in one Kind cluster, plus three isolated
+Docker agents. See the [development guide](dev/README.md) for commands, rebuilding,
+and teardown, and the [server Helm chart](charts/sreplane/README.md) for deployment
+configuration.
 
 ## Configuration
 

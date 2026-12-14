@@ -1,0 +1,109 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "sreplane.name" . }}
+  labels:
+    {{- include "sreplane.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # Two servers cannot route requests to each other's connected agents.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "sreplane.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels:
+        {{- include "sreplane.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+      {{- if and .Values.audit.enabled .Values.audit.migrations.enabled }}
+      annotations:
+        checksum/migrations: {{ include (print $.Template.BasePath "/migrations.yaml") . | sha256sum }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "sreplane.name" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if and .Values.audit.enabled .Values.audit.migrations.enabled }}
+      initContainers:
+        - name: migrate-audit
+          image: {{ .Values.audit.migrations.image | quote }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              until pg_isready -d "$SREPLANE_AUDIT_DSN"; do sleep 2; done
+              psql "$SREPLANE_AUDIT_DSN" -X -v ON_ERROR_STOP=1 -f /migrations/migrate.sql
+          env:
+            - name: SREPLANE_AUDIT_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.audit.existingSecret }}
+                  key: {{ .Values.audit.dsnKey }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.audit.migrations.resources | nindent 12 }}
+          volumeMounts:
+            - name: migrations
+              mountPath: /migrations
+              readOnly: true
+      volumes:
+        - name: migrations
+          configMap:
+            name: {{ include "sreplane.name" . }}-migrations
+      {{- end }}
+      containers:
+        - name: sreplane
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - "-listen=:8443"
+            {{- if .Values.audit.enabled }}
+            - "-audit-dsn=$(SREPLANE_AUDIT_DSN)"
+          env:
+            - name: SREPLANE_AUDIT_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.audit.existingSecret }}
+                  key: {{ .Values.audit.dsnKey }}
+            {{- else }}
+            - "-audit-dsn="
+            {{- end }}
+          ports:
+            - name: grpc
+              containerPort: 8443
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 2
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

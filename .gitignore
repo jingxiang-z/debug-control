@@ -29,9 +29,12 @@ Thumbs.db
 
 # Temporary files
 *.log
+!dev/fixtures/agent.log
 *.tmp
 
 # AI-assistant notes and drafts
 AGENTS.md
 CLAUDE.md
 
+# Private development kubeconfig and CLI token
+.dev/

@@ -1,0 +1,6 @@
+# Rendering fixtures only; no credentials or development defaults.
+image:
+  repository: registry.example.com/sreplane
+  tag: "test-release"
+audit:
+  existingSecret: sreplane-audit

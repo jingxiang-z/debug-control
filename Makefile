@@ -3,7 +3,7 @@
 # Pin exact versions for reproducible builds across machines
 CONTROLLER_GEN_VERSION ?= v0.23.0
 CONTROLLER_GEN := go run sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_GEN_VERSION)
-CRD_DIR := k8s/crds
+CRD_DIR := charts/sreplane/crds
 PROTOC_VERSION ?= 37.0
 PROTOC_GEN_GO_VERSION ?= v1.36.12
 PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
@@ -106,6 +106,11 @@ help:
 	@echo "Targets:"
 	@echo "  all            - Generate proto and build binaries (default)"
 	@echo "  build          - Build all binaries"
+	@echo "  dev-up         - Start Kind server, PostgreSQL and three Docker agents"
+	@echo "  dev-down       - Stop development workloads, retaining data"
+	@echo "  dev-env        - Refresh the local CLI token"
+	@echo "  dev-reset      - Delete development cluster and agent volumes"
+	@echo "  chart-test     - Check Helm chart rendering"
 	@echo "  proto          - Generate Go code from .proto files"
 	@echo "  generate       - Generate Kubernetes DeepCopy methods"
 	@echo "  manifests      - Generate Kubernetes CRDs"
@@ -123,3 +128,26 @@ help:
 	@echo "  protoc: $(PROTOC_VERSION)"
 	@echo "  protoc-gen-go: $(PROTOC_GEN_GO_VERSION)"
 	@echo "  protoc-gen-go-grpc: $(PROTOC_GEN_GO_GRPC_VERSION)"
+
+# Local Kind control plane and Docker Compose agents (Linux).
+.PHONY: dev-up dev-down dev-reset dev-env dev-images chart-test
+
+dev-up:
+	@./scripts/dev.sh up
+
+dev-down:
+	@./scripts/dev.sh down
+
+dev-reset:
+	@./scripts/dev.sh reset
+
+dev-env:
+	@./scripts/dev.sh env
+
+dev-images:
+	docker build --target sreplane -t sreplane:dev .
+	docker build --target sred -t sred:dev .
+
+# Requires Helm and Python 3 with PyYAML.
+chart-test:
+	@python3 scripts/test-chart.py

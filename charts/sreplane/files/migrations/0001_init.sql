@@ -10,7 +10,6 @@ CREATE TABLE audit_records (
   command VARCHAR(255),              -- for exec
   args TEXT[],                       -- for exec
   source VARCHAR(512),               -- for logs
-  policy_rev VARCHAR(50) NOT NULL,
   result VARCHAR(50) NOT NULL,       -- 'ok', 'timeout', 'canceled_graceful', 'canceled_forced', 'denied', etc.
   exit_code INTEGER,                 -- for exec only
   bytes_transferred BIGINT,

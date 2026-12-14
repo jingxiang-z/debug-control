@@ -1,0 +1,24 @@
+{{- if and .Values.audit.enabled .Values.audit.migrations.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sreplane.name" . }}-migrations
+data:
+  migrate.sql: |
+    BEGIN;
+    SELECT pg_advisory_xact_lock(734912680);
+    CREATE TABLE IF NOT EXISTS sreplane_schema_migrations (name text PRIMARY KEY);
+    {{- range $path, $_ := .Files.Glob "files/migrations/*.sql" }}
+    SELECT EXISTS (SELECT 1 FROM sreplane_schema_migrations WHERE name = '{{ base $path }}') AS applied \gset
+    \if :applied
+    \else
+    \ir {{ base $path }}
+    INSERT INTO sreplane_schema_migrations (name) VALUES ('{{ base $path }}');
+    \endif
+    {{- end }}
+    COMMIT;
+  {{- range $path, $_ := .Files.Glob "files/migrations/*.sql" }}
+  {{ base $path }}: |
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+{{- end }}

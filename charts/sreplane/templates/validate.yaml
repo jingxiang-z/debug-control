@@ -1,0 +1,17 @@
+{{- $_ := required "image.repository is required" .Values.image.repository -}}
+{{- $_ := required "image.tag is required; select a release tag explicitly" .Values.image.tag -}}
+{{- if and .Values.postgresql.enabled (not .Values.audit.enabled) -}}
+{{- fail "postgresql.enabled requires audit.enabled=true" -}}
+{{- end -}}
+{{- if .Values.audit.enabled -}}
+{{- $_ := required "audit.existingSecret is required when audit.enabled=true" .Values.audit.existingSecret -}}
+{{- end -}}
+{{- range .Values.admin.subjects -}}
+{{- $_ := required "admin.subjects entries require a name" .name -}}
+{{- if not (has .kind (list "User" "Group" "ServiceAccount")) -}}
+{{- fail "admin.subjects kind must be User, Group, or ServiceAccount" -}}
+{{- end -}}
+{{- if eq .kind "ServiceAccount" -}}
+{{- $_ := required "admin ServiceAccount subjects require a namespace" .namespace -}}
+{{- end -}}
+{{- end -}}
