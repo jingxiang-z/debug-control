@@ -1,0 +1,17 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sre-admin
+rules:
+  - apiGroups: [access.sreplane.io]
+    resources: [inventory]
+    verbs: [get, list]
+  - apiGroups: [access.sreplane.io]
+    resources: [cancellations, exec]
+    verbs: [create]
+  - apiGroups: [access.sreplane.io]
+    resources: [logs]
+    verbs: [get, watch]
+  - apiGroups: [access.sreplane.io]
+    resources: [audits]
+    verbs: [list]

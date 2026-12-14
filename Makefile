@@ -1,6 +1,9 @@
-.PHONY: all build proto clean test fmt vet install-tools install-protoc
+.PHONY: all build proto generate manifests verify-generated clean test fmt vet install-tools install-protoc
 
 # Pin exact versions for reproducible builds across machines
+CONTROLLER_GEN_VERSION ?= v0.23.0
+CONTROLLER_GEN := go run sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_GEN_VERSION)
+CRD_DIR := k8s/crds
 PROTOC_VERSION ?= 37.0
 PROTOC_GEN_GO_VERSION ?= v1.36.12
 PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
@@ -19,6 +22,29 @@ build:
 	@go build -o bin/sred ./cmd/sred
 	@go build -o bin/sreplane ./cmd/sreplane
 	@echo "Build complete: bin/"
+
+# Generate Kubernetes API helpers and CRDs from api/ without changing go.mod.
+generate:
+	@$(CONTROLLER_GEN) object paths="./api/..."
+
+# Keep the resource plural and mark generated schemas explicitly.
+manifests:
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+		$(CONTROLLER_GEN) crd paths="./api/..." output:crd:dir="$$tmp"; \
+		mkdir -p "$(CRD_DIR)"; \
+		for file in "$$tmp"/sreplane.io_*.yaml; do \
+			name=$${file##*/sreplane.io_}; \
+			cp "$$file" "$(CRD_DIR)/$${name%.yaml}.generated.yaml"; \
+		done
+
+verify-generated:
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+		$(CONTROLLER_GEN) object paths="./api/..." output:object:dir="$$tmp"; \
+		diff -u api/v1/zz_generated.deepcopy.go "$$tmp/zz_generated.deepcopy.go"; \
+		$(MAKE) --no-print-directory manifests CRD_DIR="$$tmp/crds"; \
+		mkdir "$$tmp/checked-in"; \
+		cp "$(CRD_DIR)"/*.generated.yaml "$$tmp/checked-in/"; \
+		diff -ru "$$tmp/checked-in" "$$tmp/crds"
 
 # Generate protobuf code
 proto:
@@ -81,6 +107,9 @@ help:
 	@echo "  all            - Generate proto and build binaries (default)"
 	@echo "  build          - Build all binaries"
 	@echo "  proto          - Generate Go code from .proto files"
+	@echo "  generate       - Generate Kubernetes DeepCopy methods"
+	@echo "  manifests      - Generate Kubernetes CRDs"
+	@echo "  verify-generated - Check generated Kubernetes files for drift"
 	@echo "  install-tools  - Install Go proto plugins"
 	@echo "  install-protoc - Install protoc compiler"
 	@echo "  test           - Run tests"
@@ -90,6 +119,7 @@ help:
 	@echo "  clean          - Remove build artifacts"
 	@echo ""
 	@echo "Required versions:"
+	@echo "  controller-gen: $(CONTROLLER_GEN_VERSION)"
 	@echo "  protoc: $(PROTOC_VERSION)"
 	@echo "  protoc-gen-go: $(PROTOC_GEN_GO_VERSION)"
 	@echo "  protoc-gen-go-grpc: $(PROTOC_GEN_GO_GRPC_VERSION)"

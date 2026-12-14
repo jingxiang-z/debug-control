@@ -16,7 +16,6 @@ import (
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/dispatcher"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
-	"github.com/jingxiang-z/sreplane/internal/controlplane/policy"
 	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
 	"google.golang.org/grpc"
@@ -25,10 +24,9 @@ import (
 
 func main() {
 	var (
-		listenAddr    = flag.String("listen", ":8443", "gRPC listen address for agent connections")
-		kubeconfig    = flag.String("kubeconfig", "", "Path to kubeconfig file (defaults to in-cluster config or ~/.kube/config)")
-		defaultPolicy = flag.String("default-policy", "default-policy", "Name of the default Policy CR to use when a machine omits spec.policyRef")
-		auditDSN      = flag.String("audit-dsn", "postgres://postgres@localhost:5432/sreplane?sslmode=disable", "PostgreSQL DSN for audit log storage (empty to disable)")
+		listenAddr = flag.String("listen", ":8443", "gRPC listen address for agent connections")
+		kubeconfig = flag.String("kubeconfig", "", "Path to kubeconfig file (defaults to in-cluster config or ~/.kube/config)")
+		auditDSN   = flag.String("audit-dsn", "postgres://postgres@localhost:5432/sreplane?sslmode=disable", "PostgreSQL DSN for audit log storage (empty to disable)")
 	)
 
 	flag.Parse()
@@ -46,19 +44,6 @@ func main() {
 		os.Exit(1)
 	}
 	machineClient := k8sClient.Machines()
-	policyClient := k8sClient.Policies()
-
-	policyEval, err := policy.New(policy.Config{
-		MachineClient:     machineClient,
-		PolicyClient:      policyClient,
-		DefaultPolicyName: *defaultPolicy,
-		Logger:            logger,
-	})
-	if err != nil {
-		logger.Error("failed to initialize policy evaluator", "error", err)
-		os.Exit(1)
-	}
-
 	var auditStore *auditlog.Store
 	if *auditDSN != "" {
 		storeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -108,9 +93,8 @@ func main() {
 	})
 
 	dispatchCfg := dispatcher.Config{
-		AgentSender:    agentServer,
-		PolicyResolver: policyEval,
-		Logger:         logger,
+		AgentSender: agentServer,
+		Logger:      logger,
 	}
 	// Keep the interface nil when auditing is disabled.
 	if auditStore != nil {
@@ -120,12 +104,11 @@ func main() {
 	agentServer.SetMessageHandler(dispatch)
 
 	apiServer := apiserver.New(apiserver.Config{
-		Logger:         logger,
-		Dispatcher:     dispatch,
-		MachineClient:  machineClient,
-		AuditStore:     auditStore,
-		ExecAuthorizer: policyEval,
-		LogsAuthorizer: policyEval,
+		Logger:        logger,
+		Dispatcher:    dispatch,
+		MachineClient: machineClient,
+		AuditStore:    auditStore,
+		Reviewer:      kubeClientset.AuthorizationV1().SubjectAccessReviews(),
 	})
 
 	agentv1.RegisterAgentServiceServer(grpcServer, agentServer)

@@ -113,11 +113,9 @@ func (h *ExecHandler) executeCommand(ctx context.Context, req *agentv1.ExecReq) 
 	// Build and send trailer
 	trailer := &commonv1.ExecTrailer{
 		RequestId: requestID,
-		PolicyRev: req.GetPolicyRevision(),
 	}
 
 	if err != nil {
-		// Execution failed (policy denial, etc.)
 		h.logger.Error("execution failed", "request_id", requestID, "err", err)
 		trailer.ExitCode = -1
 		trailer.Note = "denied"

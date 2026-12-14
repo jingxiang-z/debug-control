@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
-	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
 	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
 	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
@@ -40,9 +39,7 @@ func newTestDispatcher(sender AgentSender) *Dispatcher {
 		AgentSender: sender,
 		Logger:      logger,
 	})
-	d.policyResolver = &staticPolicyResolver{
-		policy: &k8sclient.Policy{Spec: k8sclient.PolicySpec{Revision: "test-rev"}},
-	}
+
 	return d
 }
 
@@ -195,9 +192,6 @@ func TestDispatcherRecordsExecAudit(t *testing.T) {
 	sink := newCapturingAuditSink()
 	d := newTestDispatcher(sender)
 	d.auditSink = sink
-	d.policyResolver = &staticPolicyResolver{
-		policy: &k8sclient.Policy{Spec: k8sclient.PolicySpec{Revision: "rev-exec"}},
-	}
 
 	req := &apiv1.ExecCommandReq{
 		MachineId: "machine-a",
@@ -205,7 +199,7 @@ func TestDispatcherRecordsExecAudit(t *testing.T) {
 		Args:      []string{"-a"},
 	}
 
-	handle, err := d.DispatchExec(context.Background(), req, DispatchMetadata{})
+	handle, err := d.DispatchExec(context.Background(), req, DispatchMetadata{Actor: "alice"})
 	if err != nil {
 		t.Fatalf("DispatchExec failed: %v", err)
 	}
@@ -217,15 +211,14 @@ func TestDispatcherRecordsExecAudit(t *testing.T) {
 		BytesStderr:  2,
 		StartUnixMs:  1_000,
 		EndUnixMs:    2_000,
-		PolicyRev:    "",
 		Note:         "",
 		ResolvedPath: "/usr/bin/uname",
 	})
 
 	select {
 	case rec := <-sink.execCh:
-		if rec.PolicyRevision != "rev-exec" {
-			t.Fatalf("expected policy rev rev-exec, got %s", rec.PolicyRevision)
+		if rec.Actor != "alice" {
+			t.Fatal("missing actor")
 		}
 		if rec.Command != "uname" {
 			t.Fatalf("expected command to be uname, got %s", rec.Command)
@@ -246,16 +239,13 @@ func TestDispatcherRecordsLogAudit(t *testing.T) {
 	sink := newCapturingAuditSink()
 	d := newTestDispatcher(sender)
 	d.auditSink = sink
-	d.policyResolver = &staticPolicyResolver{
-		policy: &k8sclient.Policy{Spec: k8sclient.PolicySpec{Revision: "rev-logs"}},
-	}
 
 	req := &apiv1.LogsReq{
 		MachineId: "machine-b",
 		Source:    &apiv1.LogsReq_FilePath{FilePath: "/var/log/syslog"},
 	}
 
-	handle, err := d.DispatchLogs(context.Background(), req, DispatchMetadata{})
+	handle, err := d.DispatchLogs(context.Background(), req, DispatchMetadata{Actor: "alice"})
 	if err != nil {
 		t.Fatalf("DispatchLogs failed: %v", err)
 	}
@@ -266,13 +256,12 @@ func TestDispatcherRecordsLogAudit(t *testing.T) {
 		EndedReason: "",
 		StartUnixMs: 500,
 		EndUnixMs:   1500,
-		PolicyRev:   "",
 	})
 
 	select {
 	case rec := <-sink.logCh:
-		if rec.PolicyRevision != "rev-logs" {
-			t.Fatalf("expected policy rev rev-logs, got %s", rec.PolicyRevision)
+		if rec.Actor != "alice" {
+			t.Fatal("missing actor")
 		}
 		if rec.Source != "file:/var/log/syslog" {
 			t.Fatalf("expected file source, got %s", rec.Source)
@@ -305,18 +294,6 @@ func (c *capturingAuditSink) RecordExec(ctx context.Context, rec auditlog.ExecRe
 func (c *capturingAuditSink) RecordLog(ctx context.Context, rec auditlog.LogRecord) error {
 	c.logCh <- rec
 	return nil
-}
-
-type staticPolicyResolver struct {
-	policy *k8sclient.Policy
-	err    error
-}
-
-func (s *staticPolicyResolver) PolicyForMachine(ctx context.Context, machineID string) (*k8sclient.Policy, error) {
-	if s.err != nil {
-		return nil, s.err
-	}
-	return s.policy, nil
 }
 
 func TestDispatcherRejectsMismatchedResponses(t *testing.T) {
@@ -470,5 +447,31 @@ func TestConcurrentAbortRequest(t *testing.T) {
 	}
 	if _, ok := <-state.events; ok {
 		t.Fatal("expected channel closure after one cancellation")
+	}
+}
+
+func TestDispatchLimits(t *testing.T) {
+	for _, tc := range []struct {
+		seconds     uint32
+		bytes       uint64
+		wantSeconds uint32
+		wantBytes   uint64
+	}{
+		{0, 0, 300, 4 << 20}, {10, 512, 10, 512}, {301, 5 << 20, 300, 4 << 20},
+	} {
+		sender := &fakeAgentSender{}
+		d := newTestDispatcher(sender)
+		_, err := d.DispatchExec(t.Context(), &apiv1.ExecCommandReq{MachineId: "node", Command: "uname", TimeoutSec: tc.seconds, MaxOutputBytes: tc.bytes}, DispatchMetadata{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = d.DispatchLogs(t.Context(), &apiv1.LogsReq{MachineId: "node", Source: &apiv1.LogsReq_JournalUnit{JournalUnit: "test.service"}, TailLines: 10001, MaxDurationS: tc.seconds, MaxBytes: tc.bytes}, DispatchMetadata{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec, logs := sender.sent[0].GetExecReq(), sender.sent[1].GetLogReq()
+		if exec.TimeoutSec != tc.wantSeconds || exec.MaxOutputBytes != tc.wantBytes || logs.MaxDurationS != tc.wantSeconds || logs.MaxBytes != tc.wantBytes || logs.TailLines != 10000 || logs.MaxRateBytesPerSec != 1<<20 {
+			t.Fatalf("unexpected dispatch limits: %v %v", exec, logs)
+		}
 	}
 }

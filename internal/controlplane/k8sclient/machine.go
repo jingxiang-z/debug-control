@@ -6,22 +6,16 @@ import (
 	"log/slog"
 	"time"
 
+	srev1 "github.com/jingxiang-z/sreplane/api/v1"
+
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 )
 
-var (
-	// machineGVR is the GroupVersionResource for Machine CRD
-	machineGVR = schema.GroupVersionResource{
-		Group:    "sreplane.io",
-		Version:  "v1",
-		Resource: "machines",
-	}
-)
+var machineGVR = srev1.GroupVersion.WithResource("machines")
 
 // MachineClient provides operations on Machine CRDs.
 type MachineClient interface {
@@ -54,8 +48,6 @@ type Machine struct {
 
 // MachineSpec defines the desired state of a Machine.
 type MachineSpec struct {
-	// PolicyRef references the Policy CR for this machine
-	PolicyRef string
 
 	// BootstrapTokenRef references the bootstrap token used for registration
 	BootstrapTokenRef string

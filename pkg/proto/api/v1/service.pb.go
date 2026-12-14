@@ -193,7 +193,6 @@ type Machine struct {
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Labels        map[string]string      `protobuf:"bytes,2,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"` // "Pending" | "Healthy" | "Degraded" | "Unhealthy" | "Offline"
-	PolicyRev     string                 `protobuf:"bytes,4,opt,name=policy_rev,json=policyRev,proto3" json:"policy_rev,omitempty"`
 	UptimeS       uint64                 `protobuf:"varint,5,opt,name=uptime_s,json=uptimeS,proto3" json:"uptime_s,omitempty"`
 	LastSeen      *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=last_seen,json=lastSeen,proto3" json:"last_seen,omitempty"`
 	AgentVersion  string                 `protobuf:"bytes,7,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
@@ -248,13 +247,6 @@ func (x *Machine) GetLabels() map[string]string {
 func (x *Machine) GetStatus() string {
 	if x != nil {
 		return x.Status
-	}
-	return ""
-}
-
-func (x *Machine) GetPolicyRev() string {
-	if x != nil {
-		return x.PolicyRev
 	}
 	return ""
 }
@@ -899,11 +891,10 @@ type AuditRecord struct {
 	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Actor             string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
 	MachineId         string                 `protobuf:"bytes,3,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
-	Action            string                 `protobuf:"bytes,4,opt,name=action,proto3" json:"action,omitempty"`   // "exec" | "logs"
-	Command           string                 `protobuf:"bytes,5,opt,name=command,proto3" json:"command,omitempty"` // for exec
-	Args              []string               `protobuf:"bytes,6,rep,name=args,proto3" json:"args,omitempty"`       // for exec
-	Source            string                 `protobuf:"bytes,7,opt,name=source,proto3" json:"source,omitempty"`   // for logs: file_path | journal_unit
-	PolicyRev         string                 `protobuf:"bytes,8,opt,name=policy_rev,json=policyRev,proto3" json:"policy_rev,omitempty"`
+	Action            string                 `protobuf:"bytes,4,opt,name=action,proto3" json:"action,omitempty"`                       // "exec" | "logs"
+	Command           string                 `protobuf:"bytes,5,opt,name=command,proto3" json:"command,omitempty"`                     // for exec
+	Args              []string               `protobuf:"bytes,6,rep,name=args,proto3" json:"args,omitempty"`                           // for exec
+	Source            string                 `protobuf:"bytes,7,opt,name=source,proto3" json:"source,omitempty"`                       // for logs: file_path | journal_unit
 	Result            string                 `protobuf:"bytes,9,opt,name=result,proto3" json:"result,omitempty"`                       // "ok","timeout","canceled","denied","cap_hit", ...
 	ExitCode          int32                  `protobuf:"varint,10,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"` // exec only
 	Bytes             uint64                 `protobuf:"varint,11,opt,name=bytes,proto3" json:"bytes,omitempty"`
@@ -997,13 +988,6 @@ func (x *AuditRecord) GetSource() string {
 	return ""
 }
 
-func (x *AuditRecord) GetPolicyRev() string {
-	if x != nil {
-		return x.PolicyRev
-	}
-	return ""
-}
-
 func (x *AuditRecord) GetResult() string {
 	if x != nil {
 		return x.Result
@@ -1089,19 +1073,17 @@ const file_api_v1_service_proto_rawDesc = "" +
 	"\bmachines\x18\x01 \x03(\v2\x0f.api.v1.MachineR\bmachines\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"#\n" +
 	"\rGetMachineReq\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"\xbd\x02\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"\xa4\x02\n" +
 	"\aMachine\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x123\n" +
 	"\x06labels\x18\x02 \x03(\v2\x1b.api.v1.Machine.LabelsEntryR\x06labels\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\tR\x06status\x12\x1d\n" +
-	"\n" +
-	"policy_rev\x18\x04 \x01(\tR\tpolicyRev\x12\x19\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\x12\x19\n" +
 	"\buptime_s\x18\x05 \x01(\x04R\auptimeS\x127\n" +
 	"\tlast_seen\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\blastSeen\x12#\n" +
 	"\ragent_version\x18\a \x01(\tR\fagentVersion\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc7\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x04\x10\x05\"\xc7\x01\n" +
 	"\x0eExecCommandReq\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
@@ -1150,7 +1132,7 @@ const file_api_v1_service_proto_rawDesc = "" +
 	"\x06action\x18\x05 \x01(\tR\x06action\"d\n" +
 	"\rListAuditsRes\x12+\n" +
 	"\x06audits\x18\x01 \x03(\v2\x13.api.v1.AuditRecordR\x06audits\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xdd\x04\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xc4\x04\n" +
 	"\vAuditRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1d\n" +
@@ -1159,9 +1141,7 @@ const file_api_v1_service_proto_rawDesc = "" +
 	"\x06action\x18\x04 \x01(\tR\x06action\x12\x18\n" +
 	"\acommand\x18\x05 \x01(\tR\acommand\x12\x12\n" +
 	"\x04args\x18\x06 \x03(\tR\x04args\x12\x16\n" +
-	"\x06source\x18\a \x01(\tR\x06source\x12\x1d\n" +
-	"\n" +
-	"policy_rev\x18\b \x01(\tR\tpolicyRev\x12\x16\n" +
+	"\x06source\x18\a \x01(\tR\x06source\x12\x16\n" +
 	"\x06result\x18\t \x01(\tR\x06result\x12\x1b\n" +
 	"\texit_code\x18\n" +
 	" \x01(\x05R\bexitCode\x12\x14\n" +
@@ -1174,7 +1154,7 @@ const file_api_v1_service_proto_rawDesc = "" +
 	"request_id\x18\x0f \x01(\tR\trequestId\x12-\n" +
 	"\x12cancellation_actor\x18\x10 \x01(\tR\x11cancellationActor\x12%\n" +
 	"\x0eoriginal_actor\x18\x11 \x01(\tR\roriginalActor\x12%\n" +
-	"\x0ftime_to_kill_ms\x18\x12 \x01(\rR\ftimeToKillMs2\xd7\x02\n" +
+	"\x0ftime_to_kill_ms\x18\x12 \x01(\rR\ftimeToKillMsJ\x04\b\b\x10\t2\xd7\x02\n" +
 	"\x0fOperatorService\x12@\n" +
 	"\fListMachines\x12\x17.api.v1.ListMachinesReq\x1a\x17.api.v1.ListMachinesRes\x124\n" +
 	"\n" +

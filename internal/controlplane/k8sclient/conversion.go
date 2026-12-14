@@ -46,13 +46,6 @@ func parseSpec(u *unstructured.Unstructured) (MachineSpec, error) {
 		return spec, nil
 	}
 
-	// Extract policyRef
-	if policyRef, found, _ := unstructured.NestedMap(specMap, "policyRef"); found {
-		if name, ok := policyRef["name"].(string); ok {
-			spec.PolicyRef = name
-		}
-	}
-
 	// Extract bootstrapTokenRef
 	if tokenRef, ok := specMap["bootstrapTokenRef"].(string); ok {
 		spec.BootstrapTokenRef = tokenRef
@@ -141,18 +134,14 @@ func parseCondition(m map[string]interface{}) Condition {
 // toUnstructured converts a typed Machine to an unstructured Machine.
 func toUnstructured(m *Machine) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
-	u.SetAPIVersion("sreplane.io/v1")
+	u.SetAPIVersion(machineGVR.GroupVersion().String())
 	u.SetKind("Machine")
 	u.SetName(m.Name)
 	u.SetLabels(m.Labels)
 
 	// Set spec
 	spec := make(map[string]interface{})
-	if m.Spec.PolicyRef != "" {
-		spec["policyRef"] = map[string]interface{}{
-			"name": m.Spec.PolicyRef,
-		}
-	}
+
 	if m.Spec.BootstrapTokenRef != "" {
 		spec["bootstrapTokenRef"] = m.Spec.BootstrapTokenRef
 	}

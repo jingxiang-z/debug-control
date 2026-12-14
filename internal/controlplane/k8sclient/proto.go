@@ -11,7 +11,6 @@ func (m *Machine) ToProto() *apiv1.Machine {
 		Name:         m.Name,
 		Labels:       m.Labels,
 		Status:       m.Status.Phase,
-		PolicyRev:    m.Spec.PolicyRef,
 		UptimeS:      uint64(m.Status.Uptime),
 		LastSeen:     timestamppb.New(m.Status.LastHeartbeat),
 		AgentVersion: m.Status.AgentVersion,

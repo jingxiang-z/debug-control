@@ -125,8 +125,8 @@ func newLogsCmd() *cobra.Command {
 				return errors.New("log stream ended without trailer")
 			}
 
-			fmt.Fprintf(stderr, "\nBytes: %d | Result: %s | Policy: %s\n",
-				trailer.GetBytesSent(), trailer.GetEndedReason(), trailer.GetPolicyRev())
+			fmt.Fprintf(stderr, "\nBytes: %d | Result: %s\n",
+				trailer.GetBytesSent(), trailer.GetEndedReason())
 			return nil
 		},
 	}

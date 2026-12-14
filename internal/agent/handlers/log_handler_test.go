@@ -14,7 +14,6 @@ import (
 )
 
 // setupLogHandlerTest creates a log handler for testing
-// Phase 1 refactoring: Policy cache removed, agents trust control plane authorization.
 func setupLogHandlerTest(t *testing.T) (*LogHandler, chan *agentv1.LinkMsg) {
 	sendCh := make(chan *agentv1.LinkMsg, 100)
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))

@@ -145,7 +145,6 @@ type ExecTrailer struct {
 	// Result & provenance
 	ExitCode     int32  `protobuf:"varint,2,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
 	Note         string `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`                                     // "timeout","canceled","killed_by_cap", etc.
-	PolicyRev    string `protobuf:"bytes,4,opt,name=policy_rev,json=policyRev,proto3" json:"policy_rev,omitempty"`          // enforced revision
 	ResolvedPath string `protobuf:"bytes,5,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"` // absolute binary executed
 	// Integrity & accounting (hex-encoded SHA-256)
 	BytesStdout     uint64 `protobuf:"varint,6,opt,name=bytes_stdout,json=bytesStdout,proto3" json:"bytes_stdout,omitempty"`
@@ -207,13 +206,6 @@ func (x *ExecTrailer) GetExitCode() int32 {
 func (x *ExecTrailer) GetNote() string {
 	if x != nil {
 		return x.Note
-	}
-	return ""
-}
-
-func (x *ExecTrailer) GetPolicyRev() string {
-	if x != nil {
-		return x.PolicyRev
 	}
 	return ""
 }
@@ -345,7 +337,6 @@ func (x *LogChunk) GetSeq() uint64 {
 type LogTrailer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	PolicyRev     string                 `protobuf:"bytes,2,opt,name=policy_rev,json=policyRev,proto3" json:"policy_rev,omitempty"`
 	BytesSent     uint64                 `protobuf:"varint,3,opt,name=bytes_sent,json=bytesSent,proto3" json:"bytes_sent,omitempty"`
 	Truncated     bool                   `protobuf:"varint,4,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	EndedReason   string                 `protobuf:"bytes,5,opt,name=ended_reason,json=endedReason,proto3" json:"ended_reason,omitempty"` // "eof","canceled","timeout","cap_hit"
@@ -388,13 +379,6 @@ func (*LogTrailer) Descriptor() ([]byte, []int) {
 func (x *LogTrailer) GetRequestId() string {
 	if x != nil {
 		return x.RequestId
-	}
-	return ""
-}
-
-func (x *LogTrailer) GetPolicyRev() string {
-	if x != nil {
-		return x.PolicyRev
 	}
 	return ""
 }
@@ -444,14 +428,12 @@ const file_common_v1_stream_proto_rawDesc = "" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12-\n" +
 	"\x06stream\x18\x02 \x01(\x0e2\x15.common.v1.ExecStreamR\x06stream\x12\x12\n" +
 	"\x04data\x18\x03 \x01(\fR\x04data\x12\x10\n" +
-	"\x03seq\x18\x04 \x01(\x04R\x03seq\"\xd9\x03\n" +
+	"\x03seq\x18\x04 \x01(\x04R\x03seq\"\xc0\x03\n" +
 	"\vExecTrailer\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1b\n" +
 	"\texit_code\x18\x02 \x01(\x05R\bexitCode\x12\x12\n" +
-	"\x04note\x18\x03 \x01(\tR\x04note\x12\x1d\n" +
-	"\n" +
-	"policy_rev\x18\x04 \x01(\tR\tpolicyRev\x12#\n" +
+	"\x04note\x18\x03 \x01(\tR\x04note\x12#\n" +
 	"\rresolved_path\x18\x05 \x01(\tR\fresolvedPath\x12!\n" +
 	"\fbytes_stdout\x18\x06 \x01(\x04R\vbytesStdout\x12!\n" +
 	"\fbytes_stderr\x18\a \x01(\x04R\vbytesStderr\x12*\n" +
@@ -461,24 +443,22 @@ const file_common_v1_stream_proto_rawDesc = "" +
 	" \x01(\bR\x0ftruncatedStdout\x12)\n" +
 	"\x10truncated_stderr\x18\v \x01(\bR\x0ftruncatedStderr\x12\"\n" +
 	"\rstart_unix_ms\x18\f \x01(\x03R\vstartUnixMs\x12\x1e\n" +
-	"\vend_unix_ms\x18\r \x01(\x03R\tendUnixMs\"O\n" +
+	"\vend_unix_ms\x18\r \x01(\x03R\tendUnixMsJ\x04\b\x04\x10\x05\"O\n" +
 	"\bLogChunk\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\x12\x10\n" +
-	"\x03seq\x18\x03 \x01(\x04R\x03seq\"\xee\x01\n" +
+	"\x03seq\x18\x03 \x01(\x04R\x03seq\"\xd5\x01\n" +
 	"\n" +
 	"LogTrailer\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
 	"\n" +
-	"policy_rev\x18\x02 \x01(\tR\tpolicyRev\x12\x1d\n" +
-	"\n" +
 	"bytes_sent\x18\x03 \x01(\x04R\tbytesSent\x12\x1c\n" +
 	"\ttruncated\x18\x04 \x01(\bR\ttruncated\x12!\n" +
 	"\fended_reason\x18\x05 \x01(\tR\vendedReason\x12\"\n" +
 	"\rstart_unix_ms\x18\x06 \x01(\x03R\vstartUnixMs\x12\x1e\n" +
-	"\vend_unix_ms\x18\a \x01(\x03R\tendUnixMs*A\n" +
+	"\vend_unix_ms\x18\a \x01(\x03R\tendUnixMsJ\x04\b\x02\x10\x03*A\n" +
 	"\n" +
 	"ExecStream\x12\x1b\n" +
 	"\x17EXEC_STREAM_UNSPECIFIED\x10\x00\x12\n" +

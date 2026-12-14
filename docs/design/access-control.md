@@ -39,7 +39,7 @@ Record the authorization decision before dispatch and the outcome at completion.
 
 ## Enforcement
 
-Use TokenReview for authentication and [SubjectAccessReview](https://kubernetes.io/docs/reference/access-authn-authz/authorization/) for each gRPC operation. Define three Kubernetes ClusterRoles named `sre-viewer`, `sre-operator` and `sre-admin` over virtual authorization resources in a dedicated API group. Use explicit rules for each cumulative role. [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) combines grants additively. The server enforces ownership, confirmation and emergency grants separately.
+Use TokenReview for authentication and [SubjectAccessReview](https://kubernetes.io/docs/reference/access-authn-authz/authorization/) for each gRPC operation. Define three Kubernetes ClusterRoles named `sre-viewer`, `sre-operator` and `sre-admin` over virtual authorization resources in the `access.sreplane.io` API group. Use explicit rules for each cumulative role. [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) combines grants additively. The server enforces ownership, confirmation and emergency grants separately.
 
 | First role granted | Virtual resources and verbs |
 | --- | --- |

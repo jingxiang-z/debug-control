@@ -124,7 +124,6 @@ func TestExecHandlerHandleExecReqSuccess(t *testing.T) {
 		Args:           []string{"hello world"},
 		TimeoutSec:     5,
 		MaxOutputBytes: 4096,
-		PolicyRevision: "7",
 	}
 
 	if err := handler.HandleExecReq(context.Background(), req); err != nil {

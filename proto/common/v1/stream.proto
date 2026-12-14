@@ -25,7 +25,7 @@ message ExecTrailer {
   // Result & provenance
   int32  exit_code         = 2;
   string note              = 3;   // "timeout","canceled","killed_by_cap", etc.
-  string policy_rev        = 4;   // enforced revision
+  reserved 4;
   string resolved_path     = 5;   // absolute binary executed
 
   // Integrity & accounting (hex-encoded SHA-256)
@@ -50,7 +50,7 @@ message LogChunk {
 // Terminal event for a log request_id.
 message LogTrailer {
   string request_id   = 1;
-  string policy_rev   = 2;
+  reserved 2;
   uint64 bytes_sent   = 3;
   bool   truncated    = 4;
   string ended_reason = 5;   // "eof","canceled","timeout","cap_hit"

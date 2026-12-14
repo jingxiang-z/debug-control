@@ -16,7 +16,7 @@ enum CtrlErrorCode {
 message Ack {
   string request_id = 1; // echoes Exec/Log/Cancel request_id
   bool   ok         = 2; // false = NACK
-  string reason     = 3; // "POLICY_DENIED" | "STALE_POLICY" | "NOT_FOUND" | ...
+  string reason     = 3; // "PERMISSION_DENIED" | "NOT_FOUND" | ...
 }
 
 message CtrlError {

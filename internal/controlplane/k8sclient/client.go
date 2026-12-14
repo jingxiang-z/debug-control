@@ -106,14 +106,6 @@ func (c *Client) Machines() MachineClient {
 	}
 }
 
-// Policies returns a client for Policy CRD operations.
-func (c *Client) Policies() PolicyClient {
-	return &policyClient{
-		dynamicClient: c.dynamicClient,
-		logger:        c.logger.With("resource", "policies"),
-	}
-}
-
 // Kubernetes returns the typed clientset for Kubernetes core/typed APIs.
 func (c *Client) Kubernetes() kubernetes.Interface {
 	return c.kubeClient

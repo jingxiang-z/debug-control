@@ -16,7 +16,7 @@ func TestUnconfiguredStoreRejectsWrites(t *testing.T) {
 	} {
 		t.Run(tc.name+"/exec", func(t *testing.T) {
 			err := tc.store.RecordExec(t.Context(), ExecRecord{
-				Actor: "alice", Machine: "node", PolicyRevision: "v1", Result: "ok",
+				Actor: "alice", Machine: "node", Result: "ok",
 				Command: "ps", RequestID: "exec-1", StartTime: now, EndTime: now, RecordedAt: now,
 			})
 			if err == nil {
@@ -25,7 +25,7 @@ func TestUnconfiguredStoreRejectsWrites(t *testing.T) {
 		})
 		t.Run(tc.name+"/log", func(t *testing.T) {
 			err := tc.store.RecordLog(t.Context(), LogRecord{
-				Actor: "alice", Machine: "node", PolicyRevision: "v1", Result: "ok",
+				Actor: "alice", Machine: "node", Result: "ok",
 				Source: "journal:app", RequestID: "log-1", StartTime: now, EndTime: now, RecordedAt: now,
 			})
 			if err == nil {

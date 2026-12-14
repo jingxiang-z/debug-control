@@ -20,9 +20,7 @@ func TestFromUnstructured(t *testing.T) {
 
 	// Set spec
 	spec := map[string]interface{}{
-		"policyRef": map[string]interface{}{
-			"name": "default-policy",
-		},
+
 		"bootstrapTokenRef": "token-123",
 	}
 	unstructured.SetNestedMap(u.Object, spec, "spec")
@@ -50,9 +48,7 @@ func TestFromUnstructured(t *testing.T) {
 	if machine.Labels["env"] != "prod" {
 		t.Errorf("Labels[env] = %q, want %q", machine.Labels["env"], "prod")
 	}
-	if machine.Spec.PolicyRef != "default-policy" {
-		t.Errorf("Spec.PolicyRef = %q, want %q", machine.Spec.PolicyRef, "default-policy")
-	}
+
 	if machine.Spec.BootstrapTokenRef != "token-123" {
 		t.Errorf("Spec.BootstrapTokenRef = %q, want %q", machine.Spec.BootstrapTokenRef, "token-123")
 	}
@@ -78,7 +74,6 @@ func TestToUnstructured(t *testing.T) {
 			"env": "dev",
 		},
 		Spec: MachineSpec{
-			PolicyRef:         "custom-policy",
 			BootstrapTokenRef: "token-456",
 		},
 		Status: MachineStatus{
@@ -106,10 +101,7 @@ func TestToUnstructured(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("spec not found: err=%v, found=%v", err, found)
 	}
-	policyRef, found, _ := unstructured.NestedMap(spec, "policyRef")
-	if !found || policyRef["name"] != "custom-policy" {
-		t.Errorf("spec.policyRef.name = %v, want %q", policyRef["name"], "custom-policy")
-	}
+
 	tokenRef, _ := spec["bootstrapTokenRef"].(string)
 	if tokenRef != "token-456" {
 		t.Errorf("spec.bootstrapTokenRef = %q, want %q", tokenRef, "token-456")

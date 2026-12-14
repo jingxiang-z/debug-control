@@ -49,7 +49,6 @@ func (j *JournalTailer) TailJournal(
 		)
 		return &LogResult{
 			RequestID:   req.GetRequestId(),
-			PolicyRev:   req.GetPolicyRevision(),
 			EndedReason: "error",
 			StartUnixMs: startTime.UnixMilli(),
 			EndUnixMs:   time.Now().UnixMilli(),
@@ -67,7 +66,6 @@ func (j *JournalTailer) TailJournal(
 		)
 		return &LogResult{
 			RequestID:   req.GetRequestId(),
-			PolicyRev:   req.GetPolicyRevision(),
 			EndedReason: "error",
 			StartUnixMs: startTime.UnixMilli(),
 			EndUnixMs:   time.Now().UnixMilli(),
@@ -82,7 +80,6 @@ func (j *JournalTailer) TailJournal(
 		)
 		return &LogResult{
 			RequestID:   req.GetRequestId(),
-			PolicyRev:   req.GetPolicyRevision(),
 			EndedReason: "error",
 			StartUnixMs: startTime.UnixMilli(),
 			EndUnixMs:   time.Now().UnixMilli(),
@@ -185,7 +182,6 @@ loop:
 	// 6. Build result
 	result := &LogResult{
 		RequestID:   req.GetRequestId(),
-		PolicyRev:   req.GetPolicyRevision(),
 		BytesSent:   sizeLimiter.BytesSent(),
 		Truncated:   sizeLimiter.Truncated(),
 		EndedReason: endedReason,

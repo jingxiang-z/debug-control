@@ -44,7 +44,7 @@ message Machine {
   string name = 1;
   map<string,string> labels = 2;
   string status = 3;                 // "Pending" | "Healthy" | "Degraded" | "Unhealthy" | "Offline"
-  string policy_rev = 4;
+  reserved 4;
   uint64 uptime_s = 5;
   google.protobuf.Timestamp last_seen = 6;
   string agent_version = 7;
@@ -113,7 +113,7 @@ message AuditRecord {
   string command = 5;                // for exec
   repeated string args = 6;          // for exec
   string source = 7;                 // for logs: file_path | journal_unit
-  string policy_rev = 8;
+  reserved 8;
   string result = 9;                 // "ok","timeout","canceled","denied","cap_hit", ...
   int32  exit_code = 10;             // exec only
   uint64 bytes = 11;

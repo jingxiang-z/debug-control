@@ -66,11 +66,10 @@ func newMachinesListCmd() *cobra.Command {
 					m.GetStatus(),
 					humanizeUptime(m.GetUptimeS()),
 					timeAgo(m.GetLastSeen()),
-					m.GetPolicyRev(),
 				})
 			}
 
-			renderTable([]string{"NAME", "STATUS", "UPTIME", "LAST SEEN", "POLICY"}, rows)
+			renderTable([]string{"NAME", "STATUS", "UPTIME", "LAST SEEN"}, rows)
 
 			if resp.NextPageToken != "" {
 				fmt.Fprintf(stderr, "Next page token: %s\n", resp.NextPageToken)
@@ -116,7 +115,6 @@ func newMachinesGetCmd() *cobra.Command {
 			fmt.Fprintf(stdout, "Status: %s\n", resp.GetStatus())
 			fmt.Fprintf(stdout, "Uptime: %s\n", humanizeUptime(resp.GetUptimeS()))
 			fmt.Fprintf(stdout, "Last Seen: %s\n", timeAgoDetailed(resp.GetLastSeen()))
-			fmt.Fprintf(stdout, "Policy Revision: %s\n", resp.GetPolicyRev())
 			fmt.Fprintf(stdout, "Agent Version: %s\n", resp.GetAgentVersion())
 			if len(resp.GetLabels()) > 0 {
 				fmt.Fprintf(stdout, "Labels:\n")

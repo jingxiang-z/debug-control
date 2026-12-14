@@ -41,7 +41,6 @@ type AuditEntry struct {
 	Command           string
 	Args              []string
 	Source            string
-	PolicyRevision    string
 	Result            string
 	ExitCode          *int32
 	BytesTransferred  int64
@@ -60,7 +59,6 @@ type ExecRecord struct {
 	Machine          string
 	Command          string
 	Args             []string
-	PolicyRevision   string
 	Result           string
 	ExitCode         int32
 	BytesTransferred int64
@@ -79,7 +77,6 @@ type LogRecord struct {
 	Actor             string
 	Machine           string
 	Source            string
-	PolicyRevision    string
 	Result            string
 	BytesTransferred  int64
 	StartTime         time.Time
@@ -130,7 +127,7 @@ func (s *Store) Close() error {
 
 // RecordExec inserts an exec audit row.
 func (s *Store) RecordExec(ctx context.Context, rec ExecRecord) error {
-	if err := s.validateCommon(rec.Actor, rec.Machine, rec.PolicyRevision, rec.Result, rec.StartTime, rec.EndTime, rec.RecordedAt, rec.RequestID); err != nil {
+	if err := s.validateCommon(rec.Actor, rec.Machine, rec.Result, rec.StartTime, rec.EndTime, rec.RecordedAt, rec.RequestID); err != nil {
 		return err
 	}
 
@@ -141,7 +138,6 @@ func (s *Store) RecordExec(ctx context.Context, rec ExecRecord) error {
 		sqlNullString(rec.Command),
 		pq.Array(rec.Args),
 		sqlNullString(""),
-		rec.PolicyRevision,
 		rec.Result,
 		sql.NullInt32{Int32: rec.ExitCode, Valid: true},
 		rec.BytesTransferred,
@@ -158,7 +154,7 @@ func (s *Store) RecordExec(ctx context.Context, rec ExecRecord) error {
 
 // RecordLog inserts a log audit row.
 func (s *Store) RecordLog(ctx context.Context, rec LogRecord) error {
-	if err := s.validateCommon(rec.Actor, rec.Machine, rec.PolicyRevision, rec.Result, rec.StartTime, rec.EndTime, rec.RecordedAt, rec.RequestID); err != nil {
+	if err := s.validateCommon(rec.Actor, rec.Machine, rec.Result, rec.StartTime, rec.EndTime, rec.RecordedAt, rec.RequestID); err != nil {
 		return err
 	}
 
@@ -169,7 +165,6 @@ func (s *Store) RecordLog(ctx context.Context, rec LogRecord) error {
 		sqlNullString(""),
 		pq.Array([]string(nil)),
 		sqlNullString(rec.Source),
-		rec.PolicyRevision,
 		rec.Result,
 		sql.NullInt32{},
 		rec.BytesTransferred,
@@ -184,11 +179,11 @@ func (s *Store) RecordLog(ctx context.Context, rec LogRecord) error {
 	return err
 }
 
-func (s *Store) validateCommon(actor, machine, policyRev, result string, start, end, recorded time.Time, requestID string) error {
+func (s *Store) validateCommon(actor, machine, result string, start, end, recorded time.Time, requestID string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("audit store not configured")
 	}
-	if actor == "" || machine == "" || policyRev == "" || result == "" || requestID == "" {
+	if actor == "" || machine == "" || result == "" || requestID == "" {
 		return fmt.Errorf("missing required audit fields")
 	}
 	if start.IsZero() {
@@ -211,7 +206,6 @@ INSERT INTO audit_records (
   command,
   args,
   source,
-  policy_rev,
   result,
   exit_code,
   bytes_transferred,
@@ -223,7 +217,7 @@ INSERT INTO audit_records (
   original_actor,
   time_to_kill_ms
 ) VALUES (
-  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17
+  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16
 )`
 
 func sqlNullString(val string) sql.NullString {
@@ -272,7 +266,7 @@ func (s *Store) List(ctx context.Context, params ListParams) ([]AuditEntry, erro
 	addClause("action", params.Action)
 
 	var queryBuilder strings.Builder
-	queryBuilder.WriteString(`SELECT id, actor, machine, action, command, args, source, policy_rev, result, exit_code, bytes_transferred, start_ts, end_ts, recorded_ts, request_id, cancellation_actor, original_actor, time_to_kill_ms
+	queryBuilder.WriteString(`SELECT id, actor, machine, action, command, args, source, result, exit_code, bytes_transferred, start_ts, end_ts, recorded_ts, request_id, cancellation_actor, original_actor, time_to_kill_ms
 FROM audit_records`)
 
 	if len(clauses) > 0 {
@@ -311,7 +305,6 @@ FROM audit_records`)
 			&command,
 			&argsArray,
 			&source,
-			&entry.PolicyRevision,
 			&entry.Result,
 			&exitCode,
 			&bytesTransferred,

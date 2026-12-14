@@ -249,9 +249,7 @@ type ExecReq struct {
 	Args           []string               `protobuf:"bytes,4,rep,name=args,proto3" json:"args,omitempty"`       // argv (no shell)
 	TimeoutSec     uint32                 `protobuf:"varint,5,opt,name=timeout_sec,json=timeoutSec,proto3" json:"timeout_sec,omitempty"`
 	MaxOutputBytes uint64                 `protobuf:"varint,6,opt,name=max_output_bytes,json=maxOutputBytes,proto3" json:"max_output_bytes,omitempty"`
-	Actor          string                 `protobuf:"bytes,7,opt,name=actor,proto3" json:"actor,omitempty"`                                         // User identity (from TokenReview)
-	ActorRole      string                 `protobuf:"bytes,8,opt,name=actor_role,json=actorRole,proto3" json:"actor_role,omitempty"`                // Resolved role name
-	PolicyRevision string                 `protobuf:"bytes,9,opt,name=policy_revision,json=policyRevision,proto3" json:"policy_revision,omitempty"` // Policy revision used for authorization
+	Actor          string                 `protobuf:"bytes,7,opt,name=actor,proto3" json:"actor,omitempty"` // User identity (from TokenReview)
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -335,20 +333,6 @@ func (x *ExecReq) GetActor() string {
 	return ""
 }
 
-func (x *ExecReq) GetActorRole() string {
-	if x != nil {
-		return x.ActorRole
-	}
-	return ""
-}
-
-func (x *ExecReq) GetPolicyRevision() string {
-	if x != nil {
-		return x.PolicyRevision
-	}
-	return ""
-}
-
 type LogReq struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	RequestId string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
@@ -365,8 +349,6 @@ type LogReq struct {
 	MaxBytes           uint64          `protobuf:"varint,9,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
 	MaxRateBytesPerSec uint64          `protobuf:"varint,10,opt,name=max_rate_bytes_per_sec,json=maxRateBytesPerSec,proto3" json:"max_rate_bytes_per_sec,omitempty"` // rate limit for logs
 	Actor              string          `protobuf:"bytes,11,opt,name=actor,proto3" json:"actor,omitempty"`                                                            // User identity (from TokenReview)
-	ActorRole          string          `protobuf:"bytes,12,opt,name=actor_role,json=actorRole,proto3" json:"actor_role,omitempty"`                                   // Resolved role name
-	PolicyRevision     string          `protobuf:"bytes,13,opt,name=policy_revision,json=policyRevision,proto3" json:"policy_revision,omitempty"`                    // Policy revision used for authorization
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -485,20 +467,6 @@ func (x *LogReq) GetMaxRateBytesPerSec() uint64 {
 func (x *LogReq) GetActor() string {
 	if x != nil {
 		return x.Actor
-	}
-	return ""
-}
-
-func (x *LogReq) GetActorRole() string {
-	if x != nil {
-		return x.ActorRole
-	}
-	return ""
-}
-
-func (x *LogReq) GetPolicyRevision() string {
-	if x != nil {
-		return x.PolicyRevision
 	}
 	return ""
 }
@@ -668,7 +636,7 @@ const file_agent_v1_service_proto_rawDesc = "" +
 	"\tlog_chunk\x18\x16 \x01(\v2\x13.common.v1.LogChunkH\x00R\blogChunk\x128\n" +
 	"\vlog_trailer\x18\x17 \x01(\v2\x15.common.v1.LogTrailerH\x00R\n" +
 	"logTrailerB\x06\n" +
-	"\x04kind\"\x9e\x02\n" +
+	"\x04kind\"\xe2\x01\n" +
 	"\aExecReq\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
@@ -679,10 +647,8 @@ const file_agent_v1_service_proto_rawDesc = "" +
 	"\vtimeout_sec\x18\x05 \x01(\rR\n" +
 	"timeoutSec\x12(\n" +
 	"\x10max_output_bytes\x18\x06 \x01(\x04R\x0emaxOutputBytes\x12\x14\n" +
-	"\x05actor\x18\a \x01(\tR\x05actor\x12\x1d\n" +
-	"\n" +
-	"actor_role\x18\b \x01(\tR\tactorRole\x12'\n" +
-	"\x0fpolicy_revision\x18\t \x01(\tR\x0epolicyRevision\"\xc4\x03\n" +
+	"\x05actor\x18\a \x01(\tR\x05actorJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"\"\x88\x03\n" +
 	"\x06LogReq\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
@@ -698,11 +664,8 @@ const file_agent_v1_service_proto_rawDesc = "" +
 	"\tmax_bytes\x18\t \x01(\x04R\bmaxBytes\x122\n" +
 	"\x16max_rate_bytes_per_sec\x18\n" +
 	" \x01(\x04R\x12maxRateBytesPerSec\x12\x14\n" +
-	"\x05actor\x18\v \x01(\tR\x05actor\x12\x1d\n" +
-	"\n" +
-	"actor_role\x18\f \x01(\tR\tactorRole\x12'\n" +
-	"\x0fpolicy_revision\x18\r \x01(\tR\x0epolicyRevisionB\b\n" +
-	"\x06source\"*\n" +
+	"\x05actor\x18\v \x01(\tR\x05actorB\b\n" +
+	"\x06sourceJ\x04\b\f\x10\rJ\x04\b\r\x10\x0e\"*\n" +
 	"\tCancelReq\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\"\xac\x01\n" +

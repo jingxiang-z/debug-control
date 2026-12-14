@@ -666,7 +666,7 @@ func TestMessageHandlers(t *testing.T) {
 				Ack: &commonv1.Ack{
 					RequestId: "req-ack-2",
 					Ok:        false,
-					Reason:    "POLICY_DENIED",
+					Reason:    "PERMISSION_DENIED",
 				},
 			},
 		}

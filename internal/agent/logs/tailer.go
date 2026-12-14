@@ -33,7 +33,6 @@ func NewFileTailer(logger *slog.Logger) *FileTailer {
 // LogResult contains the result of log streaming.
 type LogResult struct {
 	RequestID   string
-	PolicyRev   string
 	BytesSent   uint64
 	Truncated   bool
 	EndedReason string
@@ -74,7 +73,6 @@ func (t *FileTailer) TailFile(
 		)
 		return &LogResult{
 			RequestID:   req.GetRequestId(),
-			PolicyRev:   req.GetPolicyRevision(),
 			EndedReason: "error",
 			StartUnixMs: startTime.UnixMilli(),
 			EndUnixMs:   time.Now().UnixMilli(),
@@ -96,7 +94,6 @@ func (t *FileTailer) TailFile(
 			)
 			return &LogResult{
 				RequestID:   req.GetRequestId(),
-				PolicyRev:   req.GetPolicyRevision(),
 				EndedReason: "error",
 				StartUnixMs: startTime.UnixMilli(),
 				EndUnixMs:   time.Now().UnixMilli(),
@@ -164,7 +161,6 @@ done:
 	// Build result
 	result := &LogResult{
 		RequestID:   req.GetRequestId(),
-		PolicyRev:   req.GetPolicyRevision(),
 		BytesSent:   sizeLimiter.BytesSent(),
 		Truncated:   sizeLimiter.Truncated(),
 		EndedReason: endedReason,

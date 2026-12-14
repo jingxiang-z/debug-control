@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
-	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
 	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
 	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
@@ -22,11 +21,6 @@ import (
 // AgentSender is implemented by types that can send messages to connected agents.
 type AgentSender interface {
 	SendToAgent(machine string, msg *agentv1.LinkMsg) error
-}
-
-// PolicyResolver fetches policies associated with machines.
-type PolicyResolver interface {
-	PolicyForMachine(ctx context.Context, machineID string) (*k8sclient.Policy, error)
 }
 
 // AuditSink persists completed request metadata.
@@ -50,11 +44,9 @@ type StreamHandle struct {
 	Events    <-chan Event
 }
 
-// DispatchMetadata carries pre-authorized identity and policy context.
+// DispatchMetadata carries pre-authorized identity.
 type DispatchMetadata struct {
-	Actor          string
-	ActorRole      string
-	PolicyRevision string
+	Actor string
 }
 
 type requestKind int
@@ -80,12 +72,11 @@ type requestState struct {
 }
 
 type auditMetadata struct {
-	machine        string
-	actor          string
-	command        string
-	args           []string
-	logSource      string
-	policyRevision string
+	machine   string
+	actor     string
+	command   string
+	args      []string
+	logSource string
 }
 
 func (m auditMetadata) clone() auditMetadata {
@@ -98,10 +89,9 @@ func (m auditMetadata) clone() auditMetadata {
 
 // Dispatcher routes CLI requests to connected agents and funnels agent responses back.
 type Dispatcher struct {
-	logger         *slog.Logger
-	agentSender    AgentSender
-	policyResolver PolicyResolver
-	auditSink      AuditSink
+	logger      *slog.Logger
+	agentSender AgentSender
+	auditSink   AuditSink
 
 	mu       sync.RWMutex
 	requests map[string]*requestState
@@ -109,10 +99,9 @@ type Dispatcher struct {
 
 // Config encapsulates Dispatcher dependencies.
 type Config struct {
-	AgentSender    AgentSender
-	PolicyResolver PolicyResolver
-	AuditSink      AuditSink
-	Logger         *slog.Logger
+	AgentSender AgentSender
+	AuditSink   AuditSink
+	Logger      *slog.Logger
 }
 
 // New creates a Dispatcher wired to the provided dependencies (typically agentserver.Server).
@@ -122,12 +111,19 @@ func New(cfg Config) *Dispatcher {
 		logger = slog.Default()
 	}
 	return &Dispatcher{
-		logger:         logger.With("component", "dispatcher"),
-		agentSender:    cfg.AgentSender,
-		policyResolver: cfg.PolicyResolver,
-		auditSink:      cfg.AuditSink,
-		requests:       make(map[string]*requestState),
+		logger:      logger.With("component", "dispatcher"),
+		agentSender: cfg.AgentSender,
+		auditSink:   cfg.AuditSink,
+		requests:    make(map[string]*requestState),
 	}
+}
+
+// Bound every dispatch, including requests from clients that omit limits.
+func bounded[T uint32 | uint64](requested, maximum T) T {
+	if requested == 0 || requested > maximum {
+		return maximum
+	}
+	return requested
 }
 
 // DispatchExec sends an Exec request to the target agent and returns a handle for streaming responses.
@@ -144,26 +140,15 @@ func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq
 		requestID = uuid.NewString()
 	}
 
-	policyRevision := strings.TrimSpace(meta.PolicyRevision)
-	if policyRevision == "" {
-		var err error
-		policyRevision, err = d.resolvePolicyRevision(ctx, req.GetMachineId())
-		if err != nil {
-			return nil, err
-		}
-	}
-
 	actor := strings.TrimSpace(meta.Actor)
 	if actor == "" {
 		actor = actorFromContext(ctx)
 	}
-	actorRole := strings.TrimSpace(meta.ActorRole)
 
 	auditMeta := auditMetadata{
-		actor:          actor,
-		command:        req.GetCommand(),
-		args:           copyStrings(req.GetArgs()),
-		policyRevision: policyRevision,
+		actor:   actor,
+		command: req.GetCommand(),
+		args:    copyStrings(req.GetArgs()),
 	}
 
 	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindExec, auditMeta)
@@ -178,11 +163,9 @@ func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq
 				MachineId:      req.GetMachineId(),
 				Command:        req.GetCommand(),
 				Args:           req.GetArgs(),
-				TimeoutSec:     req.GetTimeoutSec(),
-				MaxOutputBytes: req.GetMaxOutputBytes(),
+				TimeoutSec:     bounded(req.GetTimeoutSec(), 300),
+				MaxOutputBytes: bounded(req.GetMaxOutputBytes(), 4<<20),
 				Actor:          actor,
-				ActorRole:      actorRole,
-				PolicyRevision: policyRevision,
 			},
 		},
 	}
@@ -218,15 +201,6 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq, meta 
 		requestID = uuid.NewString()
 	}
 
-	policyRevision := strings.TrimSpace(meta.PolicyRevision)
-	if policyRevision == "" {
-		var err error
-		policyRevision, err = d.resolvePolicyRevision(ctx, req.GetMachineId())
-		if err != nil {
-			return nil, err
-		}
-	}
-
 	source := ""
 	if hasFile {
 		source = "file:" + req.GetFilePath()
@@ -238,12 +212,10 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq, meta 
 	if actor == "" {
 		actor = actorFromContext(ctx)
 	}
-	actorRole := strings.TrimSpace(meta.ActorRole)
 
 	auditMeta := auditMetadata{
-		actor:          actor,
-		logSource:      source,
-		policyRevision: policyRevision,
+		actor:     actor,
+		logSource: source,
 	}
 
 	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindLogs, auditMeta)
@@ -254,16 +226,15 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq, meta 
 	msg := &agentv1.LinkMsg{
 		Kind: &agentv1.LinkMsg_LogReq{
 			LogReq: &agentv1.LogReq{
-				RequestId:      requestID,
-				MachineId:      req.GetMachineId(),
-				TailLines:      req.GetTailLines(),
-				SinceUnixMs:    req.GetSinceUnixMs(),
-				Follow:         req.GetFollow(),
-				MaxDurationS:   req.GetMaxDurationS(),
-				MaxBytes:       req.GetMaxBytes(),
-				PolicyRevision: policyRevision,
-				Actor:          actor,
-				ActorRole:      actorRole,
+				RequestId:          requestID,
+				MachineId:          req.GetMachineId(),
+				TailLines:          min(req.GetTailLines(), 10000),
+				SinceUnixMs:        req.GetSinceUnixMs(),
+				Follow:             req.GetFollow(),
+				MaxDurationS:       bounded(req.GetMaxDurationS(), 300),
+				MaxBytes:           bounded(req.GetMaxBytes(), 4<<20),
+				MaxRateBytesPerSec: 1 << 20,
+				Actor:              actor,
 			},
 		},
 	}
@@ -359,18 +330,6 @@ func (d *Dispatcher) getRequest(requestID string) *requestState {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return d.requests[requestID]
-}
-
-func (d *Dispatcher) resolvePolicyRevision(ctx context.Context, machineID string) (string, error) {
-	if d.policyResolver == nil {
-		return "", nil
-	}
-	policy, err := d.policyResolver.PolicyForMachine(ctx, machineID)
-	if err != nil {
-		d.logger.Error("failed to resolve policy for machine", "machine", machineID, "error", err)
-		return "", status.Errorf(codes.FailedPrecondition, "failed to resolve policy for machine %s: %v", machineID, err)
-	}
-	return policy.Spec.Revision, nil
 }
 
 // Route agent responses only to the request owned by this machine. Control
@@ -482,11 +441,6 @@ func (d *Dispatcher) recordExecAudit(trailer *commonv1.ExecTrailer, meta auditMe
 		return
 	}
 
-	policyRev := firstNonEmpty(trailer.GetPolicyRev(), meta.policyRevision)
-	if policyRev == "" {
-		policyRev = "unknown"
-	}
-
 	start := unixMillisOrNow(trailer.GetStartUnixMs())
 	end := unixMillisOrNow(trailer.GetEndUnixMs())
 	if end.Before(start) {
@@ -498,7 +452,6 @@ func (d *Dispatcher) recordExecAudit(trailer *commonv1.ExecTrailer, meta auditMe
 		Machine:          nonEmpty(meta.machine, "unknown"),
 		Command:          meta.command,
 		Args:             meta.args,
-		PolicyRevision:   policyRev,
 		Result:           normalizeExecResult(trailer.GetNote()),
 		ExitCode:         trailer.GetExitCode(),
 		BytesTransferred: clampUintToInt(trailer.GetBytesStdout() + trailer.GetBytesStderr()),
@@ -516,11 +469,6 @@ func (d *Dispatcher) recordLogAudit(trailer *commonv1.LogTrailer, meta auditMeta
 		return
 	}
 
-	policyRev := firstNonEmpty(trailer.GetPolicyRev(), meta.policyRevision)
-	if policyRev == "" {
-		policyRev = "unknown"
-	}
-
 	start := unixMillisOrNow(trailer.GetStartUnixMs())
 	end := unixMillisOrNow(trailer.GetEndUnixMs())
 	if end.Before(start) {
@@ -531,7 +479,6 @@ func (d *Dispatcher) recordLogAudit(trailer *commonv1.LogTrailer, meta auditMeta
 		Actor:            nonEmpty(meta.actor, auditActorUnknown),
 		Machine:          nonEmpty(meta.machine, "unknown"),
 		Source:           nonEmpty(meta.logSource, "unknown"),
-		PolicyRevision:   policyRev,
 		Result:           normalizeLogResult(trailer.GetEndedReason()),
 		BytesTransferred: clampUintToInt(trailer.GetBytesSent()),
 		StartTime:        start,
@@ -592,15 +539,6 @@ func copyStrings(in []string) []string {
 	out := make([]string, len(in))
 	copy(out, in)
 	return out
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 func nonEmpty(value, fallback string) string {

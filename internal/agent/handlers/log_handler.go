@@ -129,21 +129,16 @@ func (h *LogHandler) streamLogs(ctx context.Context, req *agentv1.LogReq) {
 		result, err = h.journalTailer.TailJournal(ctx, req, chunkSender)
 	}
 
-	policyRev := req.GetPolicyRevision()
-
 	// Build and send trailer
 	trailer := &commonv1.LogTrailer{
 		RequestId: requestID,
-		PolicyRev: policyRev,
 	}
 
 	if err != nil {
-		// Streaming failed (policy denial, file not found, etc.)
 		h.logger.Error("log streaming failed", "request_id", requestID, "err", err)
 		trailer.EndedReason = "error"
 		if result != nil {
 			// Use result from tailer if available
-			trailer.PolicyRev = result.PolicyRev
 			trailer.BytesSent = result.BytesSent
 			trailer.Truncated = result.Truncated
 			trailer.EndedReason = result.EndedReason
@@ -152,7 +147,6 @@ func (h *LogHandler) streamLogs(ctx context.Context, req *agentv1.LogReq) {
 		}
 	} else if result != nil {
 		// Streaming completed (may have been cancelled or hit limits)
-		trailer.PolicyRev = result.PolicyRev
 		trailer.BytesSent = result.BytesSent
 		trailer.Truncated = result.Truncated
 		trailer.EndedReason = result.EndedReason

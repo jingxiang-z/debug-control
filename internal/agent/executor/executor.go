@@ -89,7 +89,6 @@ func (e *Executor) Execute(
 		"args", req.GetArgs(),
 		"resolved_path", resolvedPath,
 		"actor", req.GetActor(),
-		"role", req.GetActorRole(),
 	)
 
 	// Use timeout and output limits from request

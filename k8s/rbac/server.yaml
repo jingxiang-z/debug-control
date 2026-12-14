@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sreplane-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sreplane
+  namespace: sreplane-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sreplane-server
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+  - apiGroups: [sreplane.io]
+    resources: [machines]
+    verbs: [get, list, create]
+  - apiGroups: [sreplane.io]
+    resources: [machines/status]
+    verbs: [update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sreplane-server
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: sreplane-server
+subjects:
+  - kind: ServiceAccount
+    name: sreplane
+    namespace: sreplane-system

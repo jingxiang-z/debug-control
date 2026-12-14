@@ -1,0 +1,8 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sre-viewer
+rules:
+  - apiGroups: [access.sreplane.io]
+    resources: [inventory]
+    verbs: [get, list]

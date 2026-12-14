@@ -46,8 +46,8 @@ message ExecReq {
   uint32 timeout_sec      = 5;
   uint64 max_output_bytes = 6;
   string actor            = 7;          // User identity (from TokenReview)
-  string actor_role       = 8;          // Resolved role name
-  string policy_revision  = 9;          // Policy revision used for authorization
+  reserved 8;
+  reserved 9;
 }
 
 message LogReq {
@@ -64,8 +64,8 @@ message LogReq {
   uint64 max_bytes        = 9;
   uint64 max_rate_bytes_per_sec = 10;   // rate limit for logs
   string actor            = 11;         // User identity (from TokenReview)
-  string actor_role       = 12;         // Resolved role name
-  string policy_revision  = 13;         // Policy revision used for authorization
+  reserved 12;
+  reserved 13;
 }
 
 message CancelReq { string request_id = 1; }
