@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
+	srev1 "github.com/jingxiang-z/sreplane/api/v1"
 	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -169,27 +169,16 @@ func validateMachineID(machineID string) error {
 	return nil
 }
 
-func newPendingMachineStatus() k8sclient.MachineStatus {
-	return k8sclient.MachineStatus{
+func newPendingMachineStatus() srev1.MachineStatus {
+	return srev1.MachineStatus{
 		Phase: "Pending",
 	}
 }
 
-func newOfflineMachineStatus(lastStatus *agentv1.Status, lastHeartbeat time.Time) k8sclient.MachineStatus {
+func newOfflineMachineStatus(lastStatus *agentv1.Status, lastHeartbeat time.Time) srev1.MachineStatus {
 	if lastHeartbeat.IsZero() {
 		lastHeartbeat = time.Now()
 	}
 
-	ms := k8sclient.MachineStatus{
-		Phase:         "Offline",
-		LastHeartbeat: lastHeartbeat,
-	}
-
-	if lastStatus != nil {
-		ms.AgentVersion = lastStatus.GetAgentVersion()
-		ms.Uptime = lastStatus.GetUptimeS()
-		ms.AuditQueueDepth = lastStatus.GetAuditQ()
-	}
-
-	return ms
+	return machineStatus(lastStatus, "Offline", lastHeartbeat)
 }

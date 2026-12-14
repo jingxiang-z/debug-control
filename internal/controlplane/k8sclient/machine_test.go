@@ -1,165 +1,144 @@
 package k8sclient
 
 import (
-	"context"
-	"errors"
-	"fmt"
-	"io"
-	"log/slog"
-	"sync"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
+	"time"
 
+	srev1 "github.com/jingxiang-z/sreplane/api/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/watch"
-	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/rest"
 )
 
-func TestUpdateStatusCreatesMachineWhenMissing(t *testing.T) {
-	t.Parallel()
+const machinesPath = "/apis/sreplane.io/v1/machines"
 
-	dyn := newFakeDynamicClient()
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	client := &machineClient{
-		dynamicClient: dyn,
-		logger:        logger,
-	}
-
-	ctx := context.Background()
-	status := MachineStatus{Phase: "Healthy"}
-
-	if err := client.UpdateStatus(ctx, "machine-1", status); err != nil {
-		t.Fatalf("UpdateStatus returned error: %v", err)
-	}
-
-	obj, err := dyn.Resource(machineGVR).Get(ctx, "machine-1", metav1.GetOptions{})
+func testMachines(t *testing.T, handler http.HandlerFunc) MachineClient {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		handler(w, r)
+	}))
+	t.Cleanup(server.Close)
+	client, err := newMachineClient(&rest.Config{Host: server.URL})
 	if err != nil {
-		t.Fatalf("failed to fetch machine: %v", err)
+		t.Fatal(err)
 	}
+	return client
+}
 
-	phase, found, err := unstructured.NestedString(obj.Object, "status", "phase")
+func TestListMachines(t *testing.T) {
+	client := testMachines(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.Method != "GET" || r.URL.Path != machinesPath ||
+			q.Get("labelSelector") != "env=prod" || q.Get("limit") != "10" || q.Get("continue") != "page+1" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+		}
+		w.Write([]byte(`{"apiVersion":"sreplane.io/v1","kind":"MachineList","metadata":{"continue":"page2"},"items":[
+ {"metadata":{"name":"node","labels":{"env":"prod"}},"spec":{"bootstrapTokenRef":"token"},
+ "status":{"phase":"Healthy","lastHeartbeat":"2025-10-23T10:00:00Z","agentVersion":"1.0","uptime":123,"auditQueueDepth":4,
+ "conditions":[{"type":"Ready","status":"True","lastTransitionTime":"2025-10-23T09:00:00Z"}]}}]}`))
+	})
+	list, err := client.List(t.Context(), metav1.ListOptions{LabelSelector: "env=prod", Continue: "page+1", Limit: 10})
 	if err != nil {
-		t.Fatalf("failed to read phase: %v", err)
+		t.Fatal(err)
 	}
-	if !found {
-		t.Fatalf("phase not set on status")
+	if list.Continue != "page2" || len(list.Items) != 1 {
+		t.Fatalf("unexpected list: %+v", list)
 	}
-	if phase != "Healthy" {
-		t.Fatalf("expected phase Healthy, got %s", phase)
+	m := list.Items[0]
+	if m.Name != "node" || m.Labels["env"] != "prod" || m.Spec.BootstrapTokenRef != "token" ||
+		m.Status.Phase != "Healthy" || m.Status.LastHeartbeat.IsZero() || m.Status.Uptime != 123 || m.Status.AuditQueueDepth != 4 ||
+		len(m.Status.Conditions) != 1 || m.Status.Conditions[0].LastTransitionTime.IsZero() {
+		t.Fatalf("unexpected machine: %+v", m)
 	}
-}
-
-// newFakeDynamicClient returns a minimal dynamic.Interface implementation for tests.
-func newFakeDynamicClient() dynamic.Interface {
-	return &fakeDynamicClient{
-		store: make(map[string]*unstructured.Unstructured),
-	}
-}
-
-type fakeDynamicClient struct {
-	store map[string]*unstructured.Unstructured
-	mu    sync.Mutex
-}
-
-func (f *fakeDynamicClient) Resource(schema.GroupVersionResource) dynamic.NamespaceableResourceInterface {
-	return &fakeResourceClient{client: f}
-}
-
-type fakeResourceClient struct {
-	client    *fakeDynamicClient
-	namespace string
-}
-
-func (f *fakeResourceClient) Namespace(ns string) dynamic.ResourceInterface {
-	return &fakeResourceClient{
-		client:    f.client,
-		namespace: ns,
+	if _, err := client.List(t.Context(), metav1.ListOptions{LabelSelector: "env in ("}); err == nil {
+		t.Fatal("accepted invalid selector")
 	}
 }
 
-func (f *fakeResourceClient) Create(ctx context.Context, obj *unstructured.Unstructured, opts metav1.CreateOptions, subresources ...string) (*unstructured.Unstructured, error) {
-	name := obj.GetName()
-	if name == "" {
-		return nil, errors.New("name required")
+func TestUpdateMachineStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		missing, raced bool
+	}{
+		{"existing", false, false},
+		{"first heartbeat", true, false},
+		{"concurrent registration", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			heartbeat := metav1.NewTime(time.Unix(1700000000, 0))
+			status := srev1.MachineStatus{
+				Phase:           "Healthy",
+				LastHeartbeat:   &heartbeat,
+				Uptime:          123,
+				AuditQueueDepth: 4,
+				Conditions:      []srev1.MachineCondition{{Type: "Ready", Status: "True"}},
+			}
+			var calls []string
+			client := testMachines(t, func(w http.ResponseWriter, r *http.Request) {
+				calls = append(calls, r.Method)
+				switch r.Method + " " + r.URL.Path {
+				case "GET " + machinesPath + "/node":
+					if tc.missing && len(calls) == 1 {
+						w.WriteHeader(http.StatusNotFound)
+						w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`))
+						return
+					}
+				case "POST " + machinesPath:
+					var m srev1.Machine
+					if err := json.NewDecoder(r.Body).Decode(&m); err != nil ||
+						m.Name != "node" || m.Kind != "Machine" || m.APIVersion != "sreplane.io/v1" || m.Status.Phase != "" {
+						t.Errorf("invalid registration: %+v, %v", m, err)
+					}
+					if tc.raced {
+						w.WriteHeader(http.StatusConflict)
+						w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"AlreadyExists","code":409}`))
+						return
+					}
+					w.WriteHeader(http.StatusCreated)
+				case "PUT " + machinesPath + "/node/status":
+					var m srev1.Machine
+					if err := json.NewDecoder(r.Body).Decode(&m); err != nil ||
+						m.ResourceVersion != "42" || m.Spec.BootstrapTokenRef != "token" ||
+						!equality.Semantic.DeepEqual(m.Status, status) {
+						t.Errorf("invalid status update: %+v, %v", m, err)
+					}
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				}
+				w.Write([]byte(`{"kind":"Machine","apiVersion":"sreplane.io/v1","metadata":{"name":"node","resourceVersion":"42"},"spec":{"bootstrapTokenRef":"token"}}`))
+			})
+			if err := client.UpdateStatus(t.Context(), "node", status); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"GET", "PUT"}
+			if tc.missing {
+				want = []string{"GET", "POST", "PUT"}
+			}
+			if tc.raced {
+				want = []string{"GET", "POST", "GET", "PUT"}
+			}
+			if !slices.Equal(calls, want) {
+				t.Fatalf("calls %v, want %v", calls, want)
+			}
+		})
 	}
+}
 
-	f.client.mu.Lock()
-	defer f.client.mu.Unlock()
-
-	if _, exists := f.client.store[name]; exists {
-		return nil, apierrors.NewAlreadyExists(machineGVR.GroupResource(), name)
+func TestUpdateStatusPropagatesReadErrors(t *testing.T) {
+	client := testMachines(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Errorf("unexpected %s", r.Method)
+		}
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403}`))
+	})
+	if err := client.UpdateStatus(t.Context(), "node", srev1.MachineStatus{}); !apierrors.IsForbidden(err) {
+		t.Fatalf("expected forbidden, got %v", err)
 	}
-
-	f.client.store[name] = obj.DeepCopy()
-	return f.client.store[name].DeepCopy(), nil
-}
-
-func (f *fakeResourceClient) Update(ctx context.Context, obj *unstructured.Unstructured, opts metav1.UpdateOptions, subresources ...string) (*unstructured.Unstructured, error) {
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (f *fakeResourceClient) UpdateStatus(ctx context.Context, obj *unstructured.Unstructured, opts metav1.UpdateOptions) (*unstructured.Unstructured, error) {
-	name := obj.GetName()
-	f.client.mu.Lock()
-	defer f.client.mu.Unlock()
-
-	existing, ok := f.client.store[name]
-	if !ok {
-		return nil, apierrors.NewNotFound(machineGVR.GroupResource(), name)
-	}
-
-	status, _, err := unstructured.NestedMap(obj.Object, "status")
-	if err != nil {
-		return nil, err
-	}
-
-	if err := unstructured.SetNestedMap(existing.Object, status, "status"); err != nil {
-		return nil, err
-	}
-
-	return existing.DeepCopy(), nil
-}
-
-func (f *fakeResourceClient) Delete(ctx context.Context, name string, opts metav1.DeleteOptions, subresources ...string) error {
-	return fmt.Errorf("not implemented")
-}
-
-func (f *fakeResourceClient) DeleteCollection(ctx context.Context, opts metav1.DeleteOptions, listOpts metav1.ListOptions) error {
-	return fmt.Errorf("not implemented")
-}
-
-func (f *fakeResourceClient) Get(ctx context.Context, name string, opts metav1.GetOptions, subresources ...string) (*unstructured.Unstructured, error) {
-	f.client.mu.Lock()
-	defer f.client.mu.Unlock()
-
-	obj, ok := f.client.store[name]
-	if !ok {
-		return nil, apierrors.NewNotFound(machineGVR.GroupResource(), name)
-	}
-
-	return obj.DeepCopy(), nil
-}
-
-func (f *fakeResourceClient) List(ctx context.Context, opts metav1.ListOptions) (*unstructured.UnstructuredList, error) {
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (f *fakeResourceClient) Watch(ctx context.Context, opts metav1.ListOptions) (watch.Interface, error) {
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (f *fakeResourceClient) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions, subresources ...string) (*unstructured.Unstructured, error) {
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (f *fakeResourceClient) Apply(ctx context.Context, name string, obj *unstructured.Unstructured, opts metav1.ApplyOptions, subresources ...string) (*unstructured.Unstructured, error) {
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (f *fakeResourceClient) ApplyStatus(ctx context.Context, name string, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
-	return nil, fmt.Errorf("not implemented")
 }

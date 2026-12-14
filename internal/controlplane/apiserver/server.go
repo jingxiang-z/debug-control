@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	srev1 "github.com/jingxiang-z/sreplane/api/v1"
 	"github.com/jingxiang-z/sreplane/internal/auth"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/dispatcher"
@@ -16,6 +17,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // Config configures the API server.
@@ -72,7 +75,7 @@ func (s *Server) ListMachines(ctx context.Context, req *apiv1.ListMachinesReq) (
 	}
 
 	// Build list options
-	opts := k8sclient.ListOptions{
+	opts := metav1.ListOptions{
 		LabelSelector: req.GetLabelSelector(),
 		Continue:      req.GetPageToken(),
 	}
@@ -102,7 +105,7 @@ func (s *Server) ListMachines(ctx context.Context, req *apiv1.ListMachinesReq) (
 	s.logger.Debug("listed machines", "count", len(machines), "selector", req.GetLabelSelector())
 
 	return &apiv1.ListMachinesRes{
-		Machines:      k8sclient.ToProtoList(machines),
+		Machines:      machinesToProto(machines),
 		NextPageToken: machineList.Continue,
 	}, nil
 }
@@ -124,14 +127,14 @@ func (s *Server) GetMachine(ctx context.Context, req *apiv1.GetMachineReq) (*api
 	if err != nil {
 		s.logger.Error("failed to get machine", "name", req.GetName(), "error", err)
 		// Check if it's a not found error
-		if isNotFound(err) {
+		if apierrors.IsNotFound(err) {
 			return nil, status.Errorf(codes.NotFound, "machine %q not found", req.GetName())
 		}
 		return nil, status.Errorf(codes.Internal, "failed to get machine: %v", err)
 	}
 
 	s.logger.Debug("retrieved machine", "name", machine.Name, "phase", machine.Status.Phase)
-	return machine.ToProto(), nil
+	return machineToProto(machine), nil
 }
 
 // Exec streams exec chunks/trailers from agents to the CLI.
@@ -466,12 +469,12 @@ func max32(val int32) int32 {
 
 // filterByQuery filters machines by free text query.
 // The query matches against machine name and label values.
-func filterByQuery(machines []k8sclient.Machine, query string) []k8sclient.Machine {
+func filterByQuery(machines []srev1.Machine, query string) []srev1.Machine {
 	if query == "" {
 		return machines
 	}
 
-	filtered := make([]k8sclient.Machine, 0, len(machines))
+	filtered := make([]srev1.Machine, 0, len(machines))
 	for _, machine := range machines {
 		// Match against name
 		if contains(machine.Name, query) {
@@ -527,15 +530,4 @@ func caseInsensitiveEqual(a, b string) bool {
 		}
 	}
 	return true
-}
-
-// isNotFound checks if an error is a Kubernetes NotFound error.
-func isNotFound(err error) bool {
-	if err == nil {
-		return false
-	}
-	// Check if the error message contains "not found"
-	// This is a simple heuristic; ideally we'd use apierrors.IsNotFound
-	errMsg := err.Error()
-	return contains(errMsg, "not found")
 }

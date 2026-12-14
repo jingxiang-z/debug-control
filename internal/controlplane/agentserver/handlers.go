@@ -1,11 +1,13 @@
 package agentserver
 
 import (
+	"math"
 	"time"
 
-	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
+	srev1 "github.com/jingxiang-z/sreplane/api/v1"
 	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // handleIncomingMessage processes a single message received from an agent.
@@ -55,16 +57,20 @@ func (s *Server) handleStatus(statusMsg *agentv1.Status, machineID string, peerA
 	s.updateConnectionStatus(machineID, statusMsg)
 
 	// Queue async status update to k8s Machine CRD
-	k8sStatus := k8sclient.MachineStatus{
-		Phase:           mapHealthToPhase(statusMsg.GetHealth()),
-		LastHeartbeat:   time.Now(),
-		AgentVersion:    statusMsg.GetAgentVersion(),
-		Uptime:          statusMsg.GetUptimeS(),
-		AuditQueueDepth: statusMsg.GetAuditQ(),
-	}
-	s.queueStatusUpdate(machineID, k8sStatus)
-
+	s.queueStatusUpdate(machineID, machineStatus(statusMsg, mapHealthToPhase(statusMsg.GetHealth()), time.Now()))
 	return nil
+}
+
+func machineStatus(msg *agentv1.Status, phase string, heartbeat time.Time) srev1.MachineStatus {
+	timestamp := metav1.NewTime(heartbeat)
+	// Agent counters are unsigned. Keep large values within the CRD's int32 range.
+	return srev1.MachineStatus{
+		Phase:           phase,
+		LastHeartbeat:   &timestamp,
+		AgentVersion:    msg.GetAgentVersion(),
+		Uptime:          int32(min(msg.GetUptimeS(), math.MaxInt32)),
+		AuditQueueDepth: int32(min(msg.GetAuditQ(), math.MaxInt32)),
+	}
 }
 
 // mapHealthToPhase converts agent health string to Machine phase.

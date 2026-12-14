@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	srev1 "github.com/jingxiang-z/sreplane/api/v1"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
 	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
@@ -71,7 +72,7 @@ type Server struct {
 // statusUpdate represents a pending Machine CRD status update.
 type statusUpdate struct {
 	machineID string
-	status    k8sclient.MachineStatus
+	status    srev1.MachineStatus
 }
 
 // agentConnection represents a connected agent stream.
@@ -179,7 +180,7 @@ func (s *Server) statusUpdateWorker() {
 
 // queueStatusUpdate enqueues a Machine CRD status update.
 // This is non-blocking; if the queue is full, the update is dropped.
-func (s *Server) queueStatusUpdate(machineID string, status k8sclient.MachineStatus) {
+func (s *Server) queueStatusUpdate(machineID string, status srev1.MachineStatus) {
 	if s.machineClient == nil {
 		return // k8s integration disabled
 	}

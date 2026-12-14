@@ -1,6 +1,7 @@
 package agentserver
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -31,16 +32,16 @@ func TestNewOfflineMachineStatusCopiesFields(t *testing.T) {
 	if status.Phase != "Offline" {
 		t.Fatalf("expected phase Offline, got %q", status.Phase)
 	}
-	if status.LastHeartbeat != lastHeartbeat {
+	if status.LastHeartbeat == nil || !status.LastHeartbeat.Time.Equal(lastHeartbeat) {
 		t.Fatalf("expected LastHeartbeat %v, got %v", lastHeartbeat, status.LastHeartbeat)
 	}
 	if status.AgentVersion != lastStatus.AgentVersion {
 		t.Fatalf("expected AgentVersion %q, got %q", lastStatus.AgentVersion, status.AgentVersion)
 	}
-	if status.Uptime != lastStatus.UptimeS {
+	if uint32(status.Uptime) != lastStatus.UptimeS {
 		t.Fatalf("expected Uptime %d, got %d", lastStatus.UptimeS, status.Uptime)
 	}
-	if status.AuditQueueDepth != lastStatus.AuditQ {
+	if uint32(status.AuditQueueDepth) != lastStatus.AuditQ {
 		t.Fatalf("expected AuditQueueDepth %d, got %d", lastStatus.AuditQ, status.AuditQueueDepth)
 	}
 }
@@ -50,5 +51,13 @@ func TestNewOfflineMachineStatusGeneratesHeartbeatWhenMissing(t *testing.T) {
 
 	if status.LastHeartbeat.IsZero() {
 		t.Fatalf("expected LastHeartbeat to be populated")
+	}
+}
+
+func TestMachineStatusBoundsUnsignedCounters(t *testing.T) {
+	msg := &agentv1.Status{UptimeS: math.MaxUint32, AuditQ: math.MaxUint32}
+	status := machineStatus(msg, "Healthy", time.Now())
+	if status.Uptime != math.MaxInt32 || status.AuditQueueDepth != math.MaxInt32 {
+		t.Fatalf("overflowed status: %+v", status)
 	}
 }

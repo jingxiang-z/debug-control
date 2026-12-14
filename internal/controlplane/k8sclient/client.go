@@ -4,7 +4,6 @@ import (
 	"log/slog"
 	"os"
 
-	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
@@ -12,10 +11,8 @@ import (
 
 // Client provides access to Kubernetes API operations for SRE Plane.
 type Client struct {
-	config        *rest.Config
-	dynamicClient dynamic.Interface
-	kubeClient    kubernetes.Interface
-	logger        *slog.Logger
+	machines   MachineClient
+	kubeClient kubernetes.Interface
 }
 
 // Config configures the Kubernetes client.
@@ -43,8 +40,7 @@ func New(cfg Config) (*Client, error) {
 		return nil, err
 	}
 
-	// Create dynamic client for CRD access
-	dynamicClient, err := dynamic.NewForConfig(config)
+	machines, err := newMachineClient(config)
 	if err != nil {
 		return nil, err
 	}
@@ -58,10 +54,8 @@ func New(cfg Config) (*Client, error) {
 	logger.Info("kubernetes client initialized successfully")
 
 	return &Client{
-		config:        config,
-		dynamicClient: dynamicClient,
-		kubeClient:    kubeClient,
-		logger:        logger,
+		machines:   machines,
+		kubeClient: kubeClient,
 	}, nil
 }
 
@@ -100,10 +94,7 @@ func buildConfig(kubeconfig string, logger *slog.Logger) (*rest.Config, error) {
 
 // Machines returns a client for Machine CRD operations.
 func (c *Client) Machines() MachineClient {
-	return &machineClient{
-		dynamicClient: c.dynamicClient,
-		logger:        c.logger.With("resource", "machines"),
-	}
+	return c.machines
 }
 
 // Kubernetes returns the typed clientset for Kubernetes core/typed APIs.

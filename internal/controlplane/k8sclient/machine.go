@@ -3,226 +3,82 @@ package k8sclient
 import (
 	"context"
 	"fmt"
-	"log/slog"
-	"time"
 
 	srev1 "github.com/jingxiang-z/sreplane/api/v1"
-
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/client-go/dynamic"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/serializer"
+	"k8s.io/client-go/gentype"
+	"k8s.io/client-go/rest"
 )
 
-var machineGVR = srev1.GroupVersion.WithResource("machines")
-
-// MachineClient provides operations on Machine CRDs.
+// MachineClient provides inventory reads and heartbeat status updates.
 type MachineClient interface {
-	List(ctx context.Context, opts ListOptions) (*MachineList, error)
-	Get(ctx context.Context, name string) (*Machine, error)
-	Create(ctx context.Context, machine *Machine) (*Machine, error)
-	UpdateStatus(ctx context.Context, name string, status MachineStatus) error
+	List(context.Context, metav1.ListOptions) (*srev1.MachineList, error)
+	Get(context.Context, string) (*srev1.Machine, error)
+	UpdateStatus(context.Context, string, srev1.MachineStatus) error
 }
 
-// ListOptions contains filtering options for listing machines.
-type ListOptions struct {
-	// LabelSelector filters machines by labels (e.g., "env=prod,region=us-west")
-	LabelSelector string
-
-	// Limit is the maximum number of results to return
-	Limit int64
-
-	// Continue is the pagination token from a previous response
-	Continue string
-}
-
-// Machine represents a Machine CRD instance.
-type Machine struct {
-	Name      string
-	Labels    map[string]string
-	Spec      MachineSpec
-	Status    MachineStatus
-	CreatedAt time.Time
-}
-
-// MachineSpec defines the desired state of a Machine.
-type MachineSpec struct {
-
-	// BootstrapTokenRef references the bootstrap token used for registration
-	BootstrapTokenRef string
-}
-
-// MachineStatus defines the observed state of a Machine.
-type MachineStatus struct {
-	// Phase is the current lifecycle state
-	Phase string
-
-	// LastHeartbeat is when the agent last sent a heartbeat
-	LastHeartbeat time.Time
-
-	// AgentVersion is the installed agent version
-	AgentVersion string
-
-	// Uptime is the agent uptime in seconds
-	Uptime uint32
-
-	// AuditQueueDepth is the number of queued audit records
-	AuditQueueDepth uint32
-
-	// Conditions contains detailed status conditions
-	Conditions []Condition
-}
-
-// Condition represents a status condition.
-type Condition struct {
-	Type               string
-	Status             string
-	LastTransitionTime time.Time
-	Reason             string
-	Message            string
-}
-
-// MachineList contains a list of machines and pagination info.
-type MachineList struct {
-	Items    []Machine
-	Continue string
-}
-
-// machineClient implements MachineClient using dynamic client.
 type machineClient struct {
-	dynamicClient dynamic.Interface
-	logger        *slog.Logger
+	machines *gentype.ClientWithList[*srev1.Machine, *srev1.MachineList]
 }
 
-// List returns machines matching the given options.
-func (c *machineClient) List(ctx context.Context, opts ListOptions) (*MachineList, error) {
-	listOpts := metav1.ListOptions{
-		Limit:    opts.Limit,
-		Continue: opts.Continue,
+func newMachineClient(config *rest.Config) (*machineClient, error) {
+	scheme := runtime.NewScheme()
+	if err := srev1.AddToScheme(scheme); err != nil {
+		return nil, err
 	}
 
-	// Parse label selector if provided
-	if opts.LabelSelector != "" {
-		selector, err := labels.Parse(opts.LabelSelector)
-		if err != nil {
-			return nil, fmt.Errorf("invalid label selector %q: %w", opts.LabelSelector, err)
-		}
-		listOpts.LabelSelector = selector.String()
-	}
-
-	unstructuredList, err := c.dynamicClient.Resource(machineGVR).List(ctx, listOpts)
+	cfg := rest.CopyConfig(config)
+	cfg.APIPath = "/apis"
+	cfg.GroupVersion = &srev1.GroupVersion
+	cfg.NegotiatedSerializer = serializer.NewCodecFactory(scheme).WithoutConversion()
+	client, err := rest.RESTClientFor(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list machines: %w", err)
+		return nil, err
 	}
 
-	machines := make([]Machine, 0, len(unstructuredList.Items))
-	for _, item := range unstructuredList.Items {
-		machine, err := fromUnstructured(&item)
-		if err != nil {
-			c.logger.Warn("failed to convert machine", "name", item.GetName(), "error", err)
-			continue
-		}
-		machines = append(machines, *machine)
-	}
-
-	return &MachineList{
-		Items:    machines,
-		Continue: unstructuredList.GetContinue(),
-	}, nil
+	return &machineClient{machines: gentype.NewClientWithList(
+		"machines", client, runtime.NewParameterCodec(scheme), "",
+		func() *srev1.Machine { return &srev1.Machine{} },
+		func() *srev1.MachineList { return &srev1.MachineList{} },
+	)}, nil
 }
 
-// Get returns a single machine by name.
-func (c *machineClient) Get(ctx context.Context, name string) (*Machine, error) {
+func (c *machineClient) List(ctx context.Context, opts metav1.ListOptions) (*srev1.MachineList, error) {
+	if _, err := labels.Parse(opts.LabelSelector); err != nil {
+		return nil, fmt.Errorf("invalid label selector %q: %w", opts.LabelSelector, err)
+	}
+	return c.machines.List(ctx, opts)
+}
+
+func (c *machineClient) Get(ctx context.Context, name string) (*srev1.Machine, error) {
 	if name == "" {
 		return nil, fmt.Errorf("machine name is required")
 	}
-
-	unstructuredMachine, err := c.dynamicClient.Resource(machineGVR).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("failed to get machine %q: %w", name, err)
-	}
-
-	machine, err := fromUnstructured(unstructuredMachine)
-	if err != nil {
-		return nil, fmt.Errorf("failed to convert machine %q: %w", name, err)
-	}
-
-	return machine, nil
+	return c.machines.Get(ctx, name, metav1.GetOptions{})
 }
 
-// Create creates a new machine.
-func (c *machineClient) Create(ctx context.Context, machine *Machine) (*Machine, error) {
-	if machine.Name == "" {
-		return nil, fmt.Errorf("machine name is required")
+// UpdateStatus creates the inventory entry on first contact and writes only
+// through the status subresource, using the server's resource version.
+func (c *machineClient) UpdateStatus(ctx context.Context, name string, status srev1.MachineStatus) error {
+	machine, err := c.Get(ctx, name)
+	if apierrors.IsNotFound(err) {
+		machine, err = c.machines.Create(ctx, &srev1.Machine{ObjectMeta: metav1.ObjectMeta{Name: name}}, metav1.CreateOptions{})
+		if apierrors.IsAlreadyExists(err) {
+			// Another server registered the same machine between GET and POST.
+			machine, err = c.Get(ctx, name)
+		}
 	}
-
-	unstructuredMachine := toUnstructured(machine)
-
-	created, err := c.dynamicClient.Resource(machineGVR).Create(ctx, unstructuredMachine, metav1.CreateOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("failed to create machine %q: %w", machine.Name, err)
+		return fmt.Errorf("get or create machine %q: %w", name, err)
 	}
-
-	result, err := fromUnstructured(created)
+	machine.Status = status
+	_, err = c.machines.UpdateStatus(ctx, machine, metav1.UpdateOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert created machine %q: %w", machine.Name, err)
+		return fmt.Errorf("update machine %q status: %w", name, err)
 	}
-
-	return result, nil
-}
-
-// UpdateStatus updates the status subresource of a machine.
-func (c *machineClient) UpdateStatus(ctx context.Context, name string, status MachineStatus) error {
-	if name == "" {
-		return fmt.Errorf("machine name is required")
-	}
-
-	unstructuredMachine, err := c.getOrCreateMachine(ctx, name)
-	if err != nil {
-		return err
-	}
-
-	// Update status field
-	statusMap := statusToMap(status)
-	if err := unstructured.SetNestedMap(unstructuredMachine.Object, statusMap, "status"); err != nil {
-		return fmt.Errorf("failed to set status: %w", err)
-	}
-
-	// Update status subresource
-	_, err = c.dynamicClient.Resource(machineGVR).UpdateStatus(ctx, unstructuredMachine, metav1.UpdateOptions{})
-	if err != nil {
-		return fmt.Errorf("failed to update machine %q status: %w", name, err)
-	}
-
-	c.logger.Debug("updated machine status", "name", name, "phase", status.Phase)
 	return nil
-}
-
-// getOrCreateMachine fetches the Machine or creates a placeholder if it does not exist.
-func (c *machineClient) getOrCreateMachine(ctx context.Context, name string) (*unstructured.Unstructured, error) {
-	resource := c.dynamicClient.Resource(machineGVR)
-
-	unstructuredMachine, err := resource.Get(ctx, name, metav1.GetOptions{})
-	if err == nil {
-		return unstructuredMachine, nil
-	}
-
-	if !apierrors.IsNotFound(err) {
-		return nil, fmt.Errorf("failed to get machine %q: %w", name, err)
-	}
-
-	c.logger.Info("machine missing in k8s, creating placeholder", "name", name)
-
-	placeholder := &Machine{Name: name}
-	if _, createErr := c.Create(ctx, placeholder); createErr != nil && !apierrors.IsAlreadyExists(createErr) {
-		return nil, fmt.Errorf("failed to create machine %q: %w", name, createErr)
-	}
-
-	unstructuredMachine, err = resource.Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("failed to get machine %q after create: %w", name, err)
-	}
-
-	return unstructuredMachine, nil
 }
