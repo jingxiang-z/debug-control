@@ -3,12 +3,9 @@ package main
 import (
 	"os"
 
-	"github.com/jingxiang-z/sreplane/cmd/srectl/cmd"
+	"github.com/jingxiang-z/sreplane/internal/cli"
 )
 
 func main() {
-	if err := cmd.Execute(); err != nil {
-		cmd.PrintError(err)
-		os.Exit(1)
-	}
+	os.Exit(cli.Run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }

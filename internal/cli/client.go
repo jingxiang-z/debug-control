@@ -1,4 +1,4 @@
-package cmd
+package cli
 
 import (
 	"context"
@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
 
+	v1 "github.com/jingxiang-z/sreplane/pkg/client/v1"
 	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -18,6 +20,24 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
+func (a *app) inventoryClient() (*v1.Client, error) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = (&net.Dialer{Timeout: a.DialTimeout}).DialContext
+	transport.TLSHandshakeTimeout = a.DialTimeout
+	// Each CLI invocation issues one inventory request.
+	transport.DisableKeepAlives = true
+	return v1.NewClient(a.APIURL,
+		v1.WithHTTPClient(&http.Client{Transport: transport}),
+		v1.WithTokenProvider(func(context.Context) (string, error) {
+			token, err := a.resolveToken()
+			if err == nil && token == "" {
+				return "", errors.New("provide --token, SRECTL_TOKEN or a kubeconfig with a bearer token")
+			}
+			return token, err
+		}),
+	)
+}
+
 type endpointInfo struct {
 	target     string
 	serverName string
@@ -25,7 +45,7 @@ type endpointInfo struct {
 	unixSocket bool
 }
 
-func (o *options) apiClient(ctx context.Context) (apiv1.OperatorServiceClient, *grpc.ClientConn, error) {
+func (o *options) grpcClient(ctx context.Context) (apiv1.OperatorServiceClient, *grpc.ClientConn, error) {
 	conn, err := o.grpcConn(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -34,6 +54,9 @@ func (o *options) apiClient(ctx context.Context) (apiv1.OperatorServiceClient, *
 }
 
 func (o *options) grpcConn(ctx context.Context) (*grpc.ClientConn, error) {
+	if o.OutputFormat == "yaml" {
+		return nil, errors.New("YAML output is available for inventory commands only")
+	}
 	info, err := parseEndpoint(o.Server)
 	if err != nil {
 		return nil, err
@@ -102,6 +125,9 @@ func (o *options) resolveToken() (string, error) {
 		return strings.TrimSpace(o.Token), nil
 	}
 
+	if token := strings.TrimSpace(os.Getenv("SRECTL_TOKEN")); token != "" {
+		return token, nil
+	}
 	o.tokenOnce.Do(func() {
 		token, err := loadTokenFromKubeconfig(o.Kubeconfig)
 		if err != nil {

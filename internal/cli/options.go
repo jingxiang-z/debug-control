@@ -1,11 +1,11 @@
-package cmd
+package cli
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,15 +15,14 @@ import (
 
 const (
 	defaultServer         = "127.0.0.1:8443"
-	defaultOutputFormat   = "human"
+	defaultOutputFormat   = "table"
 	defaultRequestTimeout = 30 * time.Second
 	defaultDialTimeout    = 10 * time.Second
 )
 
-var supportedOutputs = []string{"human", "json"}
-
 type options struct {
 	Server         string
+	APIURL         string
 	RequestTimeout time.Duration
 	DialTimeout    time.Duration
 	OutputFormat   string
@@ -37,38 +36,30 @@ type options struct {
 
 func newOptions() *options {
 	return &options{
+		APIURL:         getEnv("SRECTL_API_URL", "http://127.0.0.1:8080"),
 		Server:         getEnv("SRECTL_SERVER", defaultServer),
 		RequestTimeout: parseDurationEnv("SRECTL_TIMEOUT", defaultRequestTimeout),
 		DialTimeout:    parseDurationEnv("SRECTL_CONNECT_TIMEOUT", defaultDialTimeout),
 		OutputFormat:   strings.ToLower(getEnv("SRECTL_OUTPUT", defaultOutputFormat)),
-		Token:          os.Getenv("SRECTL_TOKEN"),
 		Kubeconfig:     os.Getenv("SRECTL_KUBECONFIG"),
 	}
 }
 
 func (o *options) bindFlags(cmd *cobra.Command) {
 	flags := cmd.PersistentFlags()
-	flags.StringVar(&o.Server, "server", o.Server, "SRE Plane API address (host:port or scheme://host:port)")
+	flags.StringVar(&o.Server, "server", o.Server, "gRPC address for audit, exec, logs and cancel")
+	flags.StringVar(&o.APIURL, "api-url", o.APIURL, "REST API origin for machine inventory")
 	flags.DurationVar(&o.RequestTimeout, "request-timeout", o.RequestTimeout, "Per-request timeout")
-	flags.DurationVar(&o.DialTimeout, "connect-timeout", o.DialTimeout, "gRPC dial timeout")
-	flags.StringVar(&o.OutputFormat, "output", o.OutputFormat, "Output format: human or json")
+	flags.DurationVar(&o.DialTimeout, "connect-timeout", o.DialTimeout, "Connection timeout")
+	flags.StringVarP(&o.OutputFormat, "output", "o", o.OutputFormat, "Output format: table, json or yaml (inventory only)")
 	flags.StringVar(&o.Token, "token", o.Token, "Bearer token used for authentication (overrides kubeconfig)")
 	flags.StringVar(&o.Kubeconfig, "kubeconfig", o.Kubeconfig, "Path to kubeconfig for retrieving bearer token")
 }
 
 func (o *options) validate() error {
-	if strings.TrimSpace(o.Server) == "" {
-		return errors.New("server address is required")
-	}
-	validOutput := false
-	for _, v := range supportedOutputs {
-		if o.OutputFormat == v {
-			validOutput = true
-			break
-		}
-	}
-	if !validOutput {
-		return fmt.Errorf("unsupported output format %q (supported: human,json)", o.OutputFormat)
+	supportedOutputs := []string{"table", "human", "json", "yaml"}
+	if !slices.Contains(supportedOutputs, o.OutputFormat) {
+		return fmt.Errorf("unsupported output format %q (supported: %s)", o.OutputFormat, strings.Join(supportedOutputs, ", "))
 	}
 	if o.RequestTimeout <= 0 {
 		return errors.New("request-timeout must be positive")
@@ -114,16 +105,4 @@ func parseDurationEnv(key string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return d
-}
-
-func parseBoolEnv(key string, fallback bool) bool {
-	val := strings.TrimSpace(os.Getenv(key))
-	if val == "" {
-		return fallback
-	}
-	parsed, err := strconv.ParseBool(val)
-	if err != nil {
-		return fallback
-	}
-	return parsed
 }

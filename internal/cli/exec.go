@@ -1,4 +1,4 @@
-package cmd
+package cli
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func newExecCmd() *cobra.Command {
+func (a *app) newExecCmd() *cobra.Command {
 	var opts struct {
 		machine   string
 		timeout   time.Duration
@@ -27,7 +27,7 @@ func newExecCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "exec --machine <id> -- <command> [args]",
-		Short: "Execute an allow-listed diagnostic command on a machine",
+		Short: "Execute a command on a machine",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return errors.New("command to execute is required (provide after --)")
@@ -51,7 +51,7 @@ func newExecCmd() *cobra.Command {
 			ctx, cancel := context.WithCancel(baseCtx)
 			defer cancel()
 
-			client, conn, err := rootOpts.apiClient(ctx)
+			client, conn, err := a.grpcClient(ctx)
 			if err != nil {
 				return err
 			}
@@ -70,14 +70,14 @@ func newExecCmd() *cobra.Command {
 				req.MaxOutputBytes = opts.maxBytes
 			}
 
-			fmt.Fprintf(stderr, "Request %s → %s: %s %v\n", requestID, opts.machine, req.Command, req.Args)
+			fmt.Fprintf(a.stderr, "Request %s → %s: %s %v\n", requestID, opts.machine, req.Command, req.Args)
 
 			stream, err := client.Exec(ctx, req)
 			if err != nil {
 				return err
 			}
 
-			registerCancelOnInterrupt(ctx, requestID, client, cancel)
+			a.registerCancelOnInterrupt(ctx, requestID, client, cancel)
 
 			var trailer *commonv1.ExecTrailer
 		streamLoop:
@@ -91,7 +91,7 @@ func newExecCmd() *cobra.Command {
 				}
 				switch evt := event.Kind.(type) {
 				case *apiv1.ExecEvent_Chunk:
-					writeExecChunk(evt.Chunk)
+					a.writeExecChunk(evt.Chunk)
 				case *apiv1.ExecEvent_Trailer:
 					trailer = evt.Trailer
 					break streamLoop
@@ -104,7 +104,7 @@ func newExecCmd() *cobra.Command {
 				return errors.New("stream ended without trailer")
 			}
 
-			fmt.Fprintf(stderr, "\nExit code: %d | Result: %s | Stdout bytes: %d | Stderr bytes: %d\n",
+			fmt.Fprintf(a.stderr, "\nExit code: %d | Result: %s | Stdout bytes: %d | Stderr bytes: %d\n",
 				trailer.GetExitCode(), trailer.GetNote(), trailer.GetBytesStdout(), trailer.GetBytesStderr())
 			return nil
 		},
@@ -119,20 +119,20 @@ func newExecCmd() *cobra.Command {
 	return cmd
 }
 
-func writeExecChunk(chunk *commonv1.ExecChunk) {
+func (a *app) writeExecChunk(chunk *commonv1.ExecChunk) {
 	if chunk == nil {
 		return
 	}
-	var dest io.Writer = stdout
+	var dest io.Writer = a.stdout
 	if chunk.GetStream() == commonv1.ExecStream_STDERR {
-		dest = stderr
+		dest = a.stderr
 	}
 	if len(chunk.GetData()) > 0 {
 		dest.Write(chunk.GetData())
 	}
 }
 
-func registerCancelOnInterrupt(ctx context.Context, requestID string, client apiv1.OperatorServiceClient, cancel context.CancelFunc) {
+func (a *app) registerCancelOnInterrupt(ctx context.Context, requestID string, client apiv1.OperatorServiceClient, cancel context.CancelFunc) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt)
 	go func() {
@@ -141,16 +141,16 @@ func registerCancelOnInterrupt(ctx context.Context, requestID string, client api
 		case <-ctx.Done():
 			return
 		case <-sigCh:
-			fmt.Fprintf(stderr, "\nInterrupt received, attempting to cancel %s ...\n", requestID)
-			cancelCtx, cancelFn := rootOpts.requestCtx(context.Background())
+			fmt.Fprintf(a.stderr, "\nInterrupt received, attempting to cancel %s ...\n", requestID)
+			cancelCtx, cancelFn := a.requestCtx(context.Background())
 			defer cancelFn()
 			_, err := client.Cancel(cancelCtx, &apiv1.CancelReq{RequestId: requestID})
 			if err != nil {
 				if status.Code(err) != codes.Canceled {
-					fmt.Fprintf(stderr, "Cancel request failed: %v\n", err)
+					fmt.Fprintf(a.stderr, "Cancel request failed: %v\n", err)
 				}
 			} else {
-				fmt.Fprintf(stderr, "Cancel acknowledged for %s\n", requestID)
+				fmt.Fprintf(a.stderr, "Cancel acknowledged for %s\n", requestID)
 			}
 			cancel()
 		}

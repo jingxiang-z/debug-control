@@ -1,4 +1,4 @@
-package cmd
+package cli
 
 import (
 	"fmt"
@@ -9,16 +9,16 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func newAuditCmd() *cobra.Command {
+func (a *app) newAuditCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "audit",
 		Short: "Query audit records",
 	}
-	cmd.AddCommand(newAuditListCmd())
+	cmd.AddCommand(a.newAuditListCmd())
 	return cmd
 }
 
-func newAuditListCmd() *cobra.Command {
+func (a *app) newAuditListCmd() *cobra.Command {
 	var opts struct {
 		pageSize  int
 		pageToken string
@@ -31,10 +31,10 @@ func newAuditListCmd() *cobra.Command {
 		Use:   "list",
 		Short: "List audit records",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, cancel := rootOpts.requestCtx(cmd.Context())
+			ctx, cancel := a.requestCtx(cmd.Context())
 			defer cancel()
 
-			client, conn, err := rootOpts.apiClient(ctx)
+			client, conn, err := a.grpcClient(ctx)
 			if err != nil {
 				return err
 			}
@@ -56,8 +56,8 @@ func newAuditListCmd() *cobra.Command {
 				return err
 			}
 
-			if rootOpts.useJSON() {
-				return printJSON(resp)
+			if a.useJSON() {
+				return a.printJSON(resp)
 			}
 
 			rows := make([][]string, 0, len(resp.Audits))
@@ -73,10 +73,10 @@ func newAuditListCmd() *cobra.Command {
 				})
 			}
 
-			renderTable([]string{"ID", "ACTOR", "MACHINE", "ACTION", "RESULT", "START", "END"}, rows)
+			a.renderTable([]string{"ID", "ACTOR", "MACHINE", "ACTION", "RESULT", "START", "END"}, rows)
 
 			if resp.NextPageToken != "" {
-				fmt.Fprintf(stderr, "Next page token: %s\n", resp.NextPageToken)
+				fmt.Fprintf(a.stderr, "Next page token: %s\n", resp.NextPageToken)
 			}
 			return nil
 		},

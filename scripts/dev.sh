@@ -29,6 +29,7 @@ write_env() {
   local token
   token=$(kubectl -n "$NAMESPACE" create token sreplane-admin --duration=24h)
   {
+    printf 'export SRECTL_API_URL=%q\n' 'http://127.0.0.1:8080'
     printf 'export SRECTL_SERVER=%q\n' '127.0.0.1:18443'
     printf 'export SRECTL_TOKEN=%q\n' "$token"
     printf 'export KUBECONFIG=%q\n' "$KUBECONFIG"
@@ -86,7 +87,7 @@ up() {
     kubectl wait --for=jsonpath='{.status.phase}'=Healthy --timeout=120s "machines.sreplane.io/$id"
   done
   write_env
-  echo 'Ready. Run: bin/srectl machines list'
+  echo 'Ready. Run make dev-api in a separate terminal, then source .dev/env.sh and run bin/srectl get machines.'
 }
 
 down() {

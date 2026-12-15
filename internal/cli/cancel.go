@@ -1,4 +1,4 @@
-package cmd
+package cli
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newCancelCmd() *cobra.Command {
+func (a *app) newCancelCmd() *cobra.Command {
 	var requestID string
 
 	cmd := &cobra.Command{
@@ -23,10 +23,10 @@ func newCancelCmd() *cobra.Command {
 				return errors.New("request ID is required")
 			}
 
-			ctx, cancel := rootOpts.requestCtx(cmd.Context())
+			ctx, cancel := a.requestCtx(cmd.Context())
 			defer cancel()
 
-			client, conn, err := rootOpts.apiClient(ctx)
+			client, conn, err := a.grpcClient(ctx)
 			if err != nil {
 				return err
 			}
@@ -37,14 +37,14 @@ func newCancelCmd() *cobra.Command {
 				return err
 			}
 
-			if rootOpts.useJSON() {
-				return printJSON(resp)
+			if a.useJSON() {
+				return a.printJSON(resp)
 			}
 
 			if resp.GetAccepted() {
-				fmt.Fprintf(stdout, "Cancel accepted: %s\n", resp.GetMessage())
+				fmt.Fprintf(a.stdout, "Cancel accepted: %s\n", resp.GetMessage())
 			} else {
-				fmt.Fprintf(stdout, "Cancel rejected: %s\n", resp.GetMessage())
+				fmt.Fprintf(a.stdout, "Cancel rejected: %s\n", resp.GetMessage())
 			}
 			return nil
 		},

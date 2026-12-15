@@ -45,16 +45,37 @@ The HTTP listener defaults to `-http-listen=127.0.0.1:8080`. The existing gRPC l
 - `GET /api/v1/machines` accepts `labelSelector`, `q`, `pageSize` and `pageToken`. Page size defaults to 50 and is capped at 1000. The case-insensitive `q` filter matches IDs and label values within a Kubernetes page. Follow `nextPageToken` even when `items` is empty.
 - `GET /api/v1/machines/{id}` takes the full `id` from a list item. The server omits `lastSeen` until a heartbeat arrives.
 
-See the [local REST example](dev/README.md#rest-inventory) for authentication and port forwarding. After changing Gin handlers or Swaggo annotations, run `make sdk` to regenerate the OpenAPI 3.1 document and [internal Go client](internal/openapi/v1/client.gen.go). Run `make verify-generated` to check both REST and Kubernetes artifacts for drift. The handwritten SDK and REST CLI are planned.
+See the [local REST example](dev/README.md#rest-inventory) for authentication and port forwarding. After changing Gin handlers or Swaggo annotations, run `make sdk` to regenerate the OpenAPI 3.1 document and [internal Go client](internal/openapi/v1/client.gen.go). Run `make verify-generated` to check both REST and Kubernetes artifacts for drift. The [public Go SDK](pkg/client/v1) wraps the generated client. Inventory commands now use REST exclusively. Replace `machines list` with `get machines` and `machines get ID` with `describe machine ID`.
+
+```go
+client, err := v1.NewClient(origin, v1.WithToken(token))
+if err != nil {
+    return err
+}
+page, err := client.ListMachines(ctx, v1.ListMachinesOptions{LabelSelector: "env=prod"})
+if err != nil {
+    return err
+}
+for _, machine := range page.Items {
+    fmt.Println(machine.ID, machine.Status)
+}
+```
+
+Import `github.com/jingxiang-z/sreplane/pkg/client/v1`. Supply an HTTP or HTTPS origin without `/api/v1`. Use `WithTokenProvider` for rotating credentials and `WithHTTPClient` for a custom transport. Pass `page.NextPageToken` as `PageToken` to read the next page.
 
 ## Local development environment
 
 On Linux with Docker, Compose, Kind, Helm, kubectl and Go installed:
 
 ```sh
+# Terminal 1
 make dev-up
+make dev-api
+
+# Terminal 2
 source .dev/env.sh
-bin/srectl machines list
+bin/srectl get machines
+bin/srectl get machines -o yaml
 ```
 
 This runs the server and PostgreSQL in one Kind cluster, plus three isolated
@@ -64,7 +85,8 @@ configuration.
 
 ## Configuration
 
-- `srectl` reads `SRECTL_SERVER`, `SRECTL_TOKEN`, `SRECTL_KUBECONFIG`, `SRECTL_TIMEOUT`, `SRECTL_CONNECT_TIMEOUT` and `SRECTL_OUTPUT`.
+- `SRECTL_API_URL` (`--api-url`, default `http://127.0.0.1:8080`) selects the REST inventory endpoint. `SRECTL_SERVER` (`--server`) selects the gRPC endpoint for audit, exec, logs and cancel.
+- `srectl` reads `SRECTL_TOKEN`, `SRECTL_KUBECONFIG`, `SRECTL_TIMEOUT`, `SRECTL_CONNECT_TIMEOUT` and `SRECTL_OUTPUT`.
 - `sreplane` uses the `sreplane.io/v1` Kubernetes API group. Its default PostgreSQL database is `sreplane`. Set `-audit-dsn` to select a database.
 - `sred` stores its local audit queue at `/var/lib/sred/audit.queue`.
 

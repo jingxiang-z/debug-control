@@ -1,4 +1,4 @@
-package cmd
+package cli
 
 import (
 	"fmt"
@@ -26,11 +26,11 @@ func humanizeUptime(seconds uint64) string {
 	}
 }
 
-func timeAgo(ts *timestamppb.Timestamp) string {
+func timeAgo(ts *time.Time) string {
 	if ts == nil {
 		return "-"
 	}
-	t := ts.AsTime()
+	t := *ts
 	if t.IsZero() {
 		return "-"
 	}
@@ -47,11 +47,11 @@ func timeAgo(ts *timestamppb.Timestamp) string {
 	}
 }
 
-func timeAgoDetailed(ts *timestamppb.Timestamp) string {
+func timeAgoDetailed(ts *time.Time) string {
 	if ts == nil {
 		return "-"
 	}
-	t := ts.AsTime().UTC()
+	t := ts.UTC()
 	return fmt.Sprintf("%s (%s ago)", t.Format(time.RFC3339), timeAgo(ts))
 }
 

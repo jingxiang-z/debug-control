@@ -132,6 +132,7 @@ help:
 	@echo "  build          - Build all binaries"
 	@echo "  dev-up         - Start Kind server, PostgreSQL and three Docker agents"
 	@echo "  dev-down       - Stop development workloads, retaining data"
+	@echo "  dev-api        - Forward the inventory API to loopback (foreground)"
 	@echo "  dev-env        - Refresh the local CLI token"
 	@echo "  dev-reset      - Delete development cluster and agent volumes"
 	@echo "  chart-test     - Check Helm chart rendering"
@@ -156,10 +157,13 @@ help:
 	@echo "  protoc-gen-go-grpc: $(PROTOC_GEN_GO_GRPC_VERSION)"
 
 # Local Kind control plane and Docker Compose agents (Linux).
-.PHONY: dev-up dev-down dev-reset dev-env dev-images chart-test
+.PHONY: dev-up dev-api dev-down dev-reset dev-env dev-images chart-test
 
 dev-up:
 	@./scripts/dev.sh up
+
+dev-api:
+	@kubectl --kubeconfig .dev/kubeconfig -n sreplane-system port-forward --address 127.0.0.1 service/sreplane-http 8080:8080
 
 dev-down:
 	@./scripts/dev.sh down

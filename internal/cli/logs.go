@@ -1,4 +1,4 @@
-package cmd
+package cli
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newLogsCmd() *cobra.Command {
+func (a *app) newLogsCmd() *cobra.Command {
 	var opts struct {
 		machine     string
 		filePath    string
@@ -58,7 +58,7 @@ func newLogsCmd() *cobra.Command {
 			ctx, cancel := context.WithCancel(baseCtx)
 			defer cancel()
 
-			client, conn, err := rootOpts.apiClient(ctx)
+			client, conn, err := a.grpcClient(ctx)
 			if err != nil {
 				return err
 			}
@@ -91,14 +91,14 @@ func newLogsCmd() *cobra.Command {
 				req.Source = &apiv1.LogsReq_JournalUnit{JournalUnit: opts.journalUnit}
 			}
 
-			fmt.Fprintf(stderr, "Request %s → %s logs\n", requestID, opts.machine)
+			fmt.Fprintf(a.stderr, "Request %s → %s logs\n", requestID, opts.machine)
 
 			stream, err := client.Logs(ctx, req)
 			if err != nil {
 				return err
 			}
 
-			registerCancelOnInterrupt(ctx, requestID, client, cancel)
+			a.registerCancelOnInterrupt(ctx, requestID, client, cancel)
 
 			var trailer *commonv1.LogTrailer
 		streamLoop:
@@ -113,7 +113,7 @@ func newLogsCmd() *cobra.Command {
 				switch evt := event.Kind.(type) {
 				case *apiv1.LogEvent_Chunk:
 					if data := evt.Chunk.GetData(); len(data) > 0 {
-						stdout.Write(data)
+						a.stdout.Write(data)
 					}
 				case *apiv1.LogEvent_Trailer:
 					trailer = evt.Trailer
@@ -125,7 +125,7 @@ func newLogsCmd() *cobra.Command {
 				return errors.New("log stream ended without trailer")
 			}
 
-			fmt.Fprintf(stderr, "\nBytes: %d | Result: %s\n",
+			fmt.Fprintf(a.stderr, "\nBytes: %d | Result: %s\n",
 				trailer.GetBytesSent(), trailer.GetEndedReason())
 			return nil
 		},

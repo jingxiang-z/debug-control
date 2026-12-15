@@ -9,9 +9,14 @@ the server and agent build in Docker.
 Run from the repository root:
 
 ```sh
+# Terminal 1
 make dev-up
+make dev-api
+
+# Terminal 2
 source .dev/env.sh
-bin/srectl machines list
+bin/srectl get machines
+bin/srectl get machines -o yaml
 ```
 
 `dev-up` creates a single-node `sreplane-dev` Kind cluster, builds both images,
@@ -38,7 +43,8 @@ Explore:
 
 ```sh
 source .dev/env.sh
-bin/srectl machines get 00000000000000000000000000000001
+bin/srectl get machine 00000000000000000000000000000001
+bin/srectl describe machine 00000000000000000000000000000001
 bin/srectl exec --machine 00000000000000000000000000000001 -- hostname
 bin/srectl logs --machine 00000000000000000000000000000002 \
   --file /var/log/sred-demo/agent.log --tail 20
@@ -89,10 +95,10 @@ reachable from this machine.
 
 ## REST inventory
 
-The HTTP service stays inside the cluster. After `make dev-up`, forward it to loopback in one terminal.
+The HTTP service stays inside the cluster. Keep `make dev-api` running for inventory commands. It forwards the service to `127.0.0.1:8080` using the development kubeconfig. Restart the forward after a server rollout.
 
 ```sh
-kubectl --kubeconfig .dev/kubeconfig -n sreplane-system port-forward service/sreplane-http 8080:8080
+make dev-api
 ```
 
 In a second terminal, use the local operator token to list machines and retrieve one by ID. Stop the port forward with Ctrl-C when finished.
