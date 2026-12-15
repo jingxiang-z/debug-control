@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 FROM runtime AS sreplane
 COPY --from=build /out/sreplane /usr/local/bin/sreplane
 USER 65532:65532
-EXPOSE 8443
+EXPOSE 8443 8080
 ENTRYPOINT ["/usr/local/bin/sreplane"]
 
 FROM runtime AS sred

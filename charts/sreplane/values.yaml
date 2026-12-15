@@ -11,6 +11,10 @@ service:
   # Optional fixed port when type is NodePort; otherwise Kubernetes allocates it.
   nodePort: null
 
+# The operator HTTP API is always separate from the gRPC NodePort.
+httpService:
+  port: 8080
+
 # Connections and dispatch live in one server process; replicas are fixed at one.
 resources:
   requests:

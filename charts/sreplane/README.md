@@ -4,7 +4,7 @@ Deploys the control plane, Machine CRD, Kubernetes RBAC, audit migrations, and
 optional PostgreSQL. Use this same chart for production deployments and local
 Kind development, with environment-specific values.
 
-The application is still pre-release: gRPC is plaintext and agent streams do not
+The application is still pre-release: HTTP and gRPC are plaintext and agent streams do not
 authenticate machine identity. Those application capabilities must be addressed
 before production rollout. The chart does not add transport authentication.
 Agent connections and request dispatch are held in process memory, so the chart
@@ -37,7 +37,9 @@ not generate or retain their values in the release configuration. The server use
 its Kubernetes service account for TokenReview, SubjectAccessReview, and Machine
 inventory access.
 
-The Service defaults to ClusterIP. Configure `service.type` for the deployment's
+The inventory REST API uses a separate `<server-name>-http` ClusterIP Service. Set `httpService.port` to change its service port (default 8080). The container listens on HTTP port 8080. Keep bearer tokens on trusted networks and terminate TLS before exposing this Service to clients. The [development guide](../../dev/README.md#rest-inventory) shows loopback port forwarding.
+
+The gRPC Service defaults to ClusterIP. Configure `service.type` for the deployment's
 networking; `service.nodePort` optionally selects a fixed NodePort. Resource
 requests and memory limits have initial defaults and should be sized for the
 fleet. Image pull Secrets, node placement, and PostgreSQL storage class and size

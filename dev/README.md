@@ -28,7 +28,7 @@ not modify your default kubeconfig or Docker configuration. The Kind cluster nam
 setup; start with a fresh cluster if you previously created one with the same name
 and different port mappings.
 
-The API is exposed at `127.0.0.1:18443` through a Kind port mapping and NodePort
+The gRPC API is exposed at `127.0.0.1:18443` through a Kind port mapping and NodePort
 30443. Agent containers use Linux host networking to reach that address. There is
 no background port-forward process. PostgreSQL is only exposed inside the cluster.
 Keep the loopback-only binding: the current protocol is plaintext, and agents do
@@ -86,3 +86,20 @@ For remote/VM agents, use the `sred` Docker target with a unique 32-character
 lowercase hexadecimal machine ID, a dedicated `/var/lib/sred` volume, and an
 address reachable from that host. The development loopback endpoint is only
 reachable from this machine.
+
+## REST inventory
+
+The HTTP service stays inside the cluster. After `make dev-up`, forward it to loopback in one terminal.
+
+```sh
+kubectl --kubeconfig .dev/kubeconfig -n sreplane-system port-forward service/sreplane-http 8080:8080
+```
+
+In a second terminal, use the local operator token to list machines and retrieve one by ID. Stop the port forward with Ctrl-C when finished.
+
+```sh
+source .dev/env.sh
+url=http://127.0.0.1:8080/api/v1/machines
+curl --fail-with-body -H "Authorization: Bearer $SRECTL_TOKEN" "$url?pageSize=10"
+curl --fail-with-body -H "Authorization: Bearer $SRECTL_TOKEN" "$url/00000000000000000000000000000001"
+```

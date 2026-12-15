@@ -47,7 +47,19 @@ class ChartTest(unittest.TestCase):
         self.assertFalse(any(doc["kind"] == "StatefulSet" for doc in docs))
         self.assertEqual(len([d for d in docs if d["kind"] == "ClusterRoleBinding"]), 1)
         one(docs, "CustomResourceDefinition", "machines.sreplane.io")
-        self.assertEqual(one(docs, "Service")["spec"]["type"], "ClusterIP")
+        self.assertEqual(one(docs, "Service", "sreplane")["spec"]["type"], "ClusterIP")
+
+    def test_inventory_http_service_stays_internal(self):
+        docs = render("--set", "service.type=NodePort,httpService.port=9080")
+        app = one(docs, "Deployment")["spec"]["template"]["spec"]["containers"][0]
+        self.assertIn("-http-listen=:8080", app["args"])
+        self.assertIn({"name": "http", "containerPort": 8080}, app["ports"])
+        http = one(docs, "Service", "sreplane-http")["spec"]
+        grpc = one(docs, "Service", "sreplane")["spec"]
+        self.assertEqual(http["type"], "ClusterIP")
+        self.assertEqual(http["selector"], grpc["selector"])
+        self.assertEqual(http["ports"], [{"name": "http", "port": 9080, "targetPort": "http"}])
+        self.assertEqual([p["name"] for p in grpc["ports"]], ["grpc"])
 
     def test_dev_database_migrations_and_operator_identity(self):
         docs = render("-f", str(ROOT / "dev/server-values.yaml"))

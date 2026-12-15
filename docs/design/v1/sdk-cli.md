@@ -12,7 +12,7 @@ Gin handlers and Go types with Swaggo annotations
   → cmd/srectl                       (Cobra CLI)
 ```
 
-The [API build](api.md#openapi-generation) publishes the OpenAPI document. Pin [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen/releases/tag/v2.9.0) at v2.9.0 in the Makefile. The planned `make sdk` target depends on `make openapi` and runs the pinned generator from the repository root.
+The [API build](api.md#openapi-generation) publishes the OpenAPI document. Pin [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen/releases/tag/v2.9.0) at v2.9.0 in the Makefile. The `make sdk` target depends on `make openapi` and runs the pinned generator from the repository root.
 
 ```sh
 oapi-codegen -generate types,client -package openapi \

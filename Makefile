@@ -3,6 +3,10 @@
 # Pin exact versions for reproducible builds across machines
 CONTROLLER_GEN_VERSION ?= v0.23.0
 CONTROLLER_GEN := go run sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_GEN_VERSION)
+SWAG_VERSION := v2.0.0-rc6
+OAPI_CODEGEN_VERSION := v2.9.0
+OPENAPI_SPEC := api/openapi/v1.yaml
+OPENAPI_CLIENT := internal/openapi/v1/client.gen.go
 CRD_DIR := charts/sreplane/crds
 PROTOC_VERSION ?= 37.0
 PROTOC_GEN_GO_VERSION ?= v1.36.12
@@ -37,7 +41,27 @@ manifests:
 			cp "$$file" "$(CRD_DIR)/$${name%.yaml}.generated.yaml"; \
 		done
 
-verify-generated:
+.PHONY: openapi sdk verify-openapi
+
+openapi:
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+		go run github.com/swaggo/swag/v2/cmd/swag@$(SWAG_VERSION) init \
+			--v3.1 --parseInternal --outputTypes yaml -d internal/controlplane/httpapi -g server.go -o "$$tmp"; \
+		mkdir -p "$(dir $(OPENAPI_SPEC))"; \
+		cp "$$tmp/swagger.yaml" "$(OPENAPI_SPEC)"
+
+sdk: openapi
+	@mkdir -p "$(dir $(OPENAPI_CLIENT))"
+	@go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@$(OAPI_CODEGEN_VERSION) \
+		-generate types,client -package openapi -o "$(OPENAPI_CLIENT)" "$(OPENAPI_SPEC)"
+
+verify-openapi:
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+		$(MAKE) --no-print-directory sdk OPENAPI_SPEC="$$tmp/v1.yaml" OPENAPI_CLIENT="$$tmp/client.gen.go"; \
+		diff -u "$(OPENAPI_SPEC)" "$$tmp/v1.yaml"; \
+		diff -u "$(OPENAPI_CLIENT)" "$$tmp/client.gen.go"
+
+verify-generated: verify-openapi
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 		$(CONTROLLER_GEN) object paths="./api/..." output:object:dir="$$tmp"; \
 		diff -u api/v1/zz_generated.deepcopy.go "$$tmp/zz_generated.deepcopy.go"; \
@@ -114,7 +138,9 @@ help:
 	@echo "  proto          - Generate Go code from .proto files"
 	@echo "  generate       - Generate Kubernetes DeepCopy methods"
 	@echo "  manifests      - Generate Kubernetes CRDs"
-	@echo "  verify-generated - Check generated Kubernetes files for drift"
+	@echo "  openapi        - Generate the REST API specification"
+	@echo "  sdk            - Generate OpenAPI and the internal Go client"
+	@echo "  verify-generated - Check Kubernetes and REST artifacts for drift"
 	@echo "  install-tools  - Install Go proto plugins"
 	@echo "  install-protoc - Install protoc compiler"
 	@echo "  test           - Run tests"

@@ -5,16 +5,19 @@ import (
 	"flag"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/jingxiang-z/sreplane/internal/auth"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/apiserver"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/dispatcher"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/httpapi"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
 	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
 	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
@@ -24,7 +27,8 @@ import (
 
 func main() {
 	var (
-		listenAddr = flag.String("listen", ":8443", "gRPC listen address for agent connections")
+		listenAddr = flag.String("listen", ":8443", "gRPC listen address for agents and operators")
+		httpAddr   = flag.String("http-listen", "127.0.0.1:8080", "HTTP listen address for the inventory API")
 		kubeconfig = flag.String("kubeconfig", "", "Path to kubeconfig file (defaults to in-cluster config or ~/.kube/config)")
 		auditDSN   = flag.String("audit-dsn", "postgres://postgres@localhost:5432/sreplane?sslmode=disable", "PostgreSQL DSN for audit log storage (empty to disable)")
 	)
@@ -103,12 +107,13 @@ func main() {
 	dispatch := dispatcher.New(dispatchCfg)
 	agentServer.SetMessageHandler(dispatch)
 
+	reviewer := kubeClientset.AuthorizationV1().SubjectAccessReviews()
 	apiServer := apiserver.New(apiserver.Config{
 		Logger:        logger,
 		Dispatcher:    dispatch,
 		MachineClient: machineClient,
 		AuditStore:    auditStore,
-		Reviewer:      kubeClientset.AuthorizationV1().SubjectAccessReviews(),
+		Reviewer:      reviewer,
 	})
 
 	agentv1.RegisterAgentServiceServer(grpcServer, agentServer)
@@ -121,47 +126,57 @@ func main() {
 		os.Exit(1)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	go func() {
-		logger.Info("gRPC server serving", "addr", listener.Addr().String())
-		if err := grpcServer.Serve(listener); err != nil {
-			logger.Error("gRPC server exited", "err", err)
-			cancel()
-		}
-	}()
-
-	// Wait for shutdown signal.
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	httpListener, err := net.Listen("tcp", *httpAddr)
+	if err != nil {
+		listener.Close()
+		logger.Error("failed to listen for HTTP", "addr", *httpAddr, "err", err)
+		os.Exit(1)
+	}
+	gin.SetMode(gin.ReleaseMode)
+	httpServer := &http.Server{
+		Handler: httpapi.New(httpapi.Config{
+			MachineClient: machineClient,
+			Authenticator: tokenAuthenticator,
+			Reviewer:      reviewer,
+		}),
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	logger.Info("serving", "grpc", listener.Addr(), "http", httpListener.Addr())
+	serveErr := make(chan error, 2)
+	go func() { serveErr <- grpcServer.Serve(listener) }()
+	go func() { serveErr <- httpServer.Serve(httpListener) }()
 
 	select {
-	case sig := <-sigCh:
-		logger.Info("shutdown signal received", "signal", sig.String())
+	case err = <-serveErr:
+		logger.Error("listener stopped unexpectedly", "err", err)
 	case <-ctx.Done():
-		logger.Info("context cancelled, shutting down")
+		logger.Info("shutdown signal received")
 	}
-
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer shutdownCancel()
-
+	stop()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	done := make(chan struct{})
 	go func() {
 		grpcServer.GracefulStop()
-		agentServer.Shutdown() // Shutdown agent server to flush pending status updates
 		close(done)
 	}()
-
+	if shutdownErr := httpServer.Shutdown(shutdownCtx); shutdownErr != nil {
+		logger.Warn("force stopping HTTP server", "err", shutdownErr)
+		httpServer.Close()
+	}
 	select {
 	case <-done:
-		logger.Info("gRPC server stopped")
 	case <-shutdownCtx.Done():
 		logger.Warn("force stopping gRPC server")
 		grpcServer.Stop()
 		<-done
-		logger.Info("gRPC server stopped")
 	}
-
+	agentServer.Shutdown()
 	logger.Info("shutdown complete")
+	if err != nil {
+		os.Exit(1)
+	}
 }

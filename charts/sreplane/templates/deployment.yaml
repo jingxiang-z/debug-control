@@ -70,6 +70,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - "-listen=:8443"
+            - "-http-listen=:8080"
             {{- if .Values.audit.enabled }}
             - "-audit-dsn=$(SREPLANE_AUDIT_DSN)"
           env:
@@ -84,6 +85,8 @@ spec:
           ports:
             - name: grpc
               containerPort: 8443
+            - name: http
+              containerPort: 8080
           readinessProbe:
             tcpSocket:
               port: grpc

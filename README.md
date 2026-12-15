@@ -36,7 +36,16 @@ The server uses Kubernetes TokenReview, SubjectAccessReview and the [Machine CRD
 
 The Helm chart applies the [PostgreSQL audit migrations](charts/sreplane/files/migrations) automatically. When running the server directly with auditing enabled, apply them in numeric order first. Audit storage is enabled by default and can be disabled for local development with `-audit-dsn=""`.
 
-**Development only** — The current server and agent use plaintext gRPC. TokenReview applies to the operator API. The agent stream does not yet authenticate machine identity. Keep the deployment isolated.
+**Development only** — HTTP and gRPC are plaintext. Both operator APIs require Kubernetes bearer tokens. The agent stream does not yet authenticate machine identity. Keep the deployment isolated and use loopback for local access.
+
+## REST inventory API
+
+The HTTP listener defaults to `-http-listen=127.0.0.1:8080`. The existing gRPC listener (`-listen`) still serves agents and `srectl`. The [OpenAPI document](api/openapi/v1.yaml) covers the two implemented REST operations. Audit queries, command execution, log streaming and cancellation still use gRPC.
+
+- `GET /api/v1/machines` accepts `labelSelector`, `q`, `pageSize` and `pageToken`. Page size defaults to 50 and is capped at 1000. The case-insensitive `q` filter matches IDs and label values within a Kubernetes page. Follow `nextPageToken` even when `items` is empty.
+- `GET /api/v1/machines/{id}` takes the full `id` from a list item. The server omits `lastSeen` until a heartbeat arrives.
+
+See the [local REST example](dev/README.md#rest-inventory) for authentication and port forwarding. After changing Gin handlers or Swaggo annotations, run `make sdk` to regenerate the OpenAPI 3.1 document and [internal Go client](internal/openapi/v1/client.gen.go). Run `make verify-generated` to check both REST and Kubernetes artifacts for drift. The handwritten SDK and REST CLI are planned.
 
 ## Local development environment
 

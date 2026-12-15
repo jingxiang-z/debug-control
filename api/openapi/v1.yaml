@@ -1,0 +1,171 @@
+components:
+  schemas:
+    ErrorResponse:
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required:
+      - code
+      - message
+      type: object
+    Machine:
+      properties:
+        agentVersion:
+          type: string
+        id:
+          type: string
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+        lastSeen:
+          format: date-time
+          type: string
+        status:
+          type: string
+        uptimeSeconds:
+          type: integer
+      required:
+      - agentVersion
+      - id
+      - labels
+      - status
+      - uptimeSeconds
+      type: object
+    MachinePage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Machine'
+          type: array
+          uniqueItems: false
+        nextPageToken:
+          type: string
+      required:
+      - items
+      - nextPageToken
+      type: object
+  securitySchemes:
+    BearerAuth:
+      scheme: bearer
+      type: http
+externalDocs:
+  description: ""
+  url: https://github.com/jingxiang-z/sreplane/blob/main/README.md
+info:
+  title: SRE Plane inventory API
+  version: v1
+openapi: 3.1.0
+paths:
+  /api/v1/machines:
+    get:
+      operationId: ListMachines
+      parameters:
+      - description: Case-insensitive substring of the machine ID or label values
+          on this page
+        in: query
+        name: q
+        schema:
+          type: string
+      - description: Kubernetes label selector
+        in: query
+        name: labelSelector
+        schema:
+          type: string
+      - description: Page size, default 50 and capped at 1000
+        in: query
+        name: pageSize
+        schema:
+          minimum: 0
+          type: integer
+      - description: Continuation token from the previous page
+        in: query
+        name: pageToken
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MachinePage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - BearerAuth: []
+      summary: List machines
+  /api/v1/machines/{id}:
+    get:
+      operationId: GetMachine
+      parameters:
+      - description: Full machine ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Machine'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - BearerAuth: []
+      summary: Get a machine

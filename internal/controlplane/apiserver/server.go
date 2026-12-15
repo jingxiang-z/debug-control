@@ -8,17 +8,16 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	srev1 "github.com/jingxiang-z/sreplane/api/v1"
 	"github.com/jingxiang-z/sreplane/internal/auth"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/dispatcher"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/inventory"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
 	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // Config configures the API server.
@@ -26,7 +25,7 @@ type Config struct {
 	Dispatcher    *dispatcher.Dispatcher
 	MachineClient k8sclient.MachineClient
 	AuditStore    *auditlog.Store
-	Reviewer      SubjectAccessReviewer
+	Reviewer      auth.SubjectAccessReviewer
 	Logger        *slog.Logger
 }
 
@@ -37,7 +36,7 @@ type Server struct {
 	dispatcher    *dispatcher.Dispatcher
 	machineClient k8sclient.MachineClient
 	auditStore    *auditlog.Store
-	reviewer      SubjectAccessReviewer
+	reviewer      auth.SubjectAccessReviewer
 	logger        *slog.Logger
 }
 
@@ -74,34 +73,13 @@ func (s *Server) ListMachines(ctx context.Context, req *apiv1.ListMachinesReq) (
 		return nil, status.Error(codes.FailedPrecondition, "machine client not configured")
 	}
 
-	// Build list options
-	opts := metav1.ListOptions{
-		LabelSelector: req.GetLabelSelector(),
-		Continue:      req.GetPageToken(),
-	}
-
-	// Set default page size if not specified
-	pageSize := req.GetPageSize()
-	if pageSize == 0 {
-		pageSize = 50 // default page size
-	} else if pageSize > 1000 {
-		pageSize = 1000 // max page size
-	}
-	opts.Limit = int64(pageSize)
-
-	// List machines from k8s
-	machineList, err := s.machineClient.List(ctx, opts)
+	machineList, err := inventory.List(ctx, s.machineClient, req.GetLabelSelector(), req.GetPageToken(), req.GetPageSize(), req.GetQ())
 	if err != nil {
 		s.logger.Error("failed to list machines", "error", err, "selector", req.GetLabelSelector())
 		return nil, status.Errorf(codes.Internal, "failed to list machines: %v", err)
 	}
 
-	// Filter by free text query if provided
 	machines := machineList.Items
-	if req.GetQ() != "" {
-		machines = filterByQuery(machines, req.GetQ())
-	}
-
 	s.logger.Debug("listed machines", "count", len(machines), "selector", req.GetLabelSelector())
 
 	return &apiv1.ListMachinesRes{
@@ -465,69 +443,4 @@ func max32(val int32) int32 {
 		return 0
 	}
 	return val
-}
-
-// filterByQuery filters machines by free text query.
-// The query matches against machine name and label values.
-func filterByQuery(machines []srev1.Machine, query string) []srev1.Machine {
-	if query == "" {
-		return machines
-	}
-
-	filtered := make([]srev1.Machine, 0, len(machines))
-	for _, machine := range machines {
-		// Match against name
-		if contains(machine.Name, query) {
-			filtered = append(filtered, machine)
-			continue
-		}
-
-		// Match against label values
-		for _, value := range machine.Labels {
-			if contains(value, query) {
-				filtered = append(filtered, machine)
-				break
-			}
-		}
-	}
-
-	return filtered
-}
-
-// contains checks if s contains substr (case-insensitive).
-func contains(s, substr string) bool {
-	// Simple case-insensitive substring match
-	// Could use strings.Contains with strings.ToLower for case-insensitive
-	return len(s) >= len(substr) && matchesSubstring(s, substr)
-}
-
-func matchesSubstring(s, substr string) bool {
-	if substr == "" {
-		return true
-	}
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if caseInsensitiveEqual(s[i:i+len(substr)], substr) {
-			return true
-		}
-	}
-	return false
-}
-
-func caseInsensitiveEqual(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		ca, cb := a[i], b[i]
-		if ca >= 'A' && ca <= 'Z' {
-			ca += 'a' - 'A'
-		}
-		if cb >= 'A' && cb <= 'Z' {
-			cb += 'a' - 'A'
-		}
-		if ca != cb {
-			return false
-		}
-	}
-	return true
 }

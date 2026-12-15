@@ -128,7 +128,7 @@ func TestTokenReviewAuthenticatorRejectsUnauthenticated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewTokenReviewAuthenticator failed: %v", err)
 	}
-	if _, err := authn.Authenticate(context.Background(), "bad-token"); status.Code(err) != codes.Unauthenticated {
+	if _, err := authn.Authenticate(context.Background(), "bad-token"); err != ErrUnauthenticated {
 		t.Fatalf("expected unauthenticated, got %v", err)
 	}
 }
@@ -161,4 +161,13 @@ func (f *fakeTokenReviewClient) Create(ctx context.Context, review *authv1.Token
 		return nil, f.err
 	}
 	return f.resp, nil
+}
+
+func TestGRPCReviewFailureStatus(t *testing.T) {
+	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("authorization", "Bearer token"))
+	for _, err := range []error{ErrUnauthenticated, ErrReviewUnavailable} {
+		if _, got := authenticateContext(ctx, &fakeAuthenticator{err: err}); status.Code(got) != codes.Unauthenticated {
+			t.Errorf("authentication error %v returned %v", err, got)
+		}
+	}
 }

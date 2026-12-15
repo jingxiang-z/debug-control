@@ -62,7 +62,7 @@ func NewTokenReviewAuthenticator(cfg TokenReviewConfig) (*TokenReviewAuthenticat
 func (a *TokenReviewAuthenticator) Authenticate(ctx context.Context, token string) (*Claims, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return nil, status.Error(codes.Unauthenticated, "missing bearer token")
+		return nil, ErrUnauthenticated
 	}
 
 	review := &authv1.TokenReview{
@@ -77,17 +77,17 @@ func (a *TokenReviewAuthenticator) Authenticate(ctx context.Context, token strin
 	resp, err := a.client.Create(ctx, review, metav1.CreateOptions{})
 	if err != nil {
 		a.logger.Error("token review failed", "error", err)
-		return nil, status.Errorf(codes.Unauthenticated, "token review failed: %v", err)
+		return nil, ErrReviewUnavailable
 	}
 	if resp == nil {
-		return nil, status.Error(codes.Unauthenticated, "token review returned no result")
+		return nil, ErrReviewUnavailable
 	}
 	if resp.Status.Error != "" {
 		a.logger.Warn("token review error", "details", resp.Status.Error)
-		return nil, status.Errorf(codes.Unauthenticated, "token review error: %s", resp.Status.Error)
+		return nil, ErrReviewUnavailable
 	}
 	if !resp.Status.Authenticated {
-		return nil, status.Error(codes.Unauthenticated, "token not authenticated")
+		return nil, ErrUnauthenticated
 	}
 
 	user := resp.Status.User
@@ -150,6 +150,10 @@ func authenticateContext(ctx context.Context, authenticator Authenticator) (cont
 		return nil, err
 	}
 	claims, err := authenticator.Authenticate(ctx, token)
+	// Preserve the operator gRPC authentication status on review failures.
+	if err == ErrUnauthenticated || err == ErrReviewUnavailable {
+		return nil, status.Error(codes.Unauthenticated, err.Error())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +170,7 @@ func bearerTokenFromContext(ctx context.Context) (string, error) {
 		return nilTokenError("authorization header missing")
 	}
 	for _, val := range values {
-		token, err := parseBearer(val)
+		token, err := ParseBearer(val)
 		if err == nil {
 			return token, nil
 		}
@@ -174,7 +178,8 @@ func bearerTokenFromContext(ctx context.Context) (string, error) {
 	return nilTokenError("bearer token not found")
 }
 
-func parseBearer(header string) (string, error) {
+// ParseBearer extracts a token from a bearer authorization header.
+func ParseBearer(header string) (string, error) {
 	header = strings.TrimSpace(header)
 	if header == "" {
 		return "", fmt.Errorf("empty authorization header")
