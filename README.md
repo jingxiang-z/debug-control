@@ -12,7 +12,7 @@ SRE Plane is a Kubernetes-native reliability control plane for AI infrastructure
 
 ## Documentation
 
-- [V1 requirements](docs/requirements/v1.md) and [V1 design](docs/design/v1.md#authorization) cover the current API and Kubernetes RBAC.
+- [V1 requirements](docs/requirements/v1.md) and [V1 design](docs/design/v1/README.md) describe the target REST API, Go SDK, CLI, backend and agent.
 - [Product vision](PRODUCT.md) explains the operator workflow and scope.
 - [V2 MVP requirements](docs/requirements/v2.md) define what must ship and how to verify it.
 - [Architecture](ARCHITECTURE.md) links the health model, agent, control plane and diagnostics designs.

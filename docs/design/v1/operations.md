@@ -1,0 +1,42 @@
+# V1 host operations
+
+ExecCommand and GetLogs each join a customer HTTP stream to an operation on a shared [agent session](agent.md). The dispatcher maps the machine path ID to `machine_id` and the operation ID from the `started` event to `request_id` in the agent protocol.
+
+## Admission and dispatch
+
+1. The Gin handler authenticates the caller, binds inputs and checks the [operation permission](access-control.md#permissions). Apply the [server limits](api.md#requests-and-responses) before dispatch.
+2. Pass application values and the request context to the dispatcher. Assign an ID if omitted and reject duplicate active IDs. Record the actor, machine, operation, owning session and audit metadata.
+3. Translate the request to an agent protobuf message and enqueue it on the owning session. Return HTTP errors if dispatch fails. After dispatch, commit HTTP 200 and send `started`. This confirms dispatch only.
+4. The agent checks the target, ID, parameters and limits. It rejects active duplicates across both kinds of work. Register a cancellable task before acknowledging it, then run it asynchronously.
+
+## Message flow
+
+| Direction | Messages | Meaning |
+| --- | --- | --- |
+| Backend → agent | `ExecRequest`, `LogRequest` | Start a bounded operation |
+| Agent → backend | `Ack`, `CtrlError` | Accept, reject or report a control error |
+| Agent → backend | `ExecChunk`, `LogChunk` | Ordered output for a request |
+| Backend → agent | `CancelReq` | Stop the identified operation |
+| Agent → backend | `ExecResult`, `LogResult` | Terminal outcome and accounting |
+
+The gRPC session carries concurrent operations. Each result ends only the operation with the matching `request_id`. The session stays open for other operations and heartbeats. A negative acknowledgment rejects a request before execution. An accepted request produces zero or more chunks and exactly one result while connected, even when it produces no output.
+
+These are target protobuf message names. Preserve existing field numbers and wire types when renaming messages in the [agent envelope](../../../proto/agent/v1/service.proto) and [stream definitions](../../../proto/common/v1/stream.proto).
+
+Route responses only to the matching session, request ID and operation. Use a bounded queue per request. Fail a stalled stream explicitly so a slow reader cannot block other requests or heartbeats. The Gin handler writes [named SSE events](api.md#streaming) with `c.SSEvent` and flushes each one. Translate a final outcome to `completed` and a rejection, control failure or operation failure to `error`. Emit at most one terminal event. An interruption without a result must never be reported as success.
+
+## Commands
+
+Execute the command and argument vector directly without an implicit shell or PTY. An explicitly requested shell runs with the agent's privileges. Stream stdout and stderr separately under one output budget. Include the termination reason, exit status when available, per-stream byte counts, truncation flags and timing in `ExecResult`. A nonzero exit is a command outcome.
+
+On explicit cancellation, send `SIGTERM` to the process group. After five seconds, send `SIGKILL` if it is still running. On timeout, use `SIGKILL` immediately.
+
+## Logs
+
+Select one file or journal unit. Apply the requested starting position and tail count, then optionally follow new entries. Share chunk sequencing, byte accounting and rate limiting across both readers. Stop on cancellation, session loss or a limit. Include the reason, byte count, truncation flag and timing in `LogResult`.
+
+## Termination
+
+Forward authorized cancellation to the owning session. The agent locates the task by ID and cancels it. If the HTTP connection closes, stop forwarding events. Stop log collection but allow commands to finish within their time limit. A lost agent session interrupts its live streams. Never retry an execution automatically.
+
+Forwarding cancellation does not settle the outcome. Send the result using the live session context so task cancellation cannot suppress it. Release agent task resources on every exit path. The dispatcher retires each request once on rejection, completion or failure and preserves the [audit outcome](audit.md#records).
