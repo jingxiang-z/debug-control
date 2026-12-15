@@ -13,6 +13,7 @@ type Config struct {
 	Authenticator auth.Authenticator
 	Reviewer      auth.SubjectAccessReviewer
 	MachineClient k8sclient.MachineClient
+	AuditStore    AuditReader
 }
 
 type server struct{ Config }
@@ -29,7 +30,7 @@ func fail(c *gin.Context, code int, reason, message string) {
 	c.AbortWithStatusJSON(code, ErrorResponse{Code: reason, Message: message})
 }
 
-// @title SRE Plane inventory API
+// @title SRE Plane operator API
 // @version v1
 // @externalDocs.url https://github.com/jingxiang-z/sreplane/blob/main/README.md
 // @securityDefinitions.bearerauth BearerAuth
@@ -41,6 +42,8 @@ func New(cfg Config) *gin.Engine {
 	api := r.Group("/api/v1", s.authenticate)
 	api.GET("/machines", s.listMachines)
 	api.GET("/machines/:id", s.getMachine)
+	api.GET("/audits", s.listAudits)
+	api.GET("/audits/:id", s.getAudit)
 	return r
 }
 
@@ -68,8 +71,8 @@ func (s server) authenticate(c *gin.Context) {
 	c.Request = c.Request.WithContext(auth.WithClaims(ctx, claims))
 }
 
-func (s server) authorize(c *gin.Context, verb, name string) bool {
-	switch auth.Authorize(c.Request.Context(), s.Reviewer, verb, "inventory", name) {
+func (s server) authorize(c *gin.Context, verb, resource, name string) bool {
+	switch auth.Authorize(c.Request.Context(), s.Reviewer, verb, resource, name) {
 	case nil:
 		return true
 	case auth.ErrUnauthenticated:

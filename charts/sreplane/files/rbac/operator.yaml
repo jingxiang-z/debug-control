@@ -8,4 +8,4 @@ rules:
     verbs: [get, list]
   - apiGroups: [access.sreplane.io]
     resources: [audits]
-    verbs: [list]
+    verbs: [get, list]

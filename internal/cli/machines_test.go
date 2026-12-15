@@ -93,7 +93,7 @@ users:
 
 func TestFlagsAndHelp(t *testing.T) {
 	t.Setenv("SRECTL_TOKEN", "private-token")
-	for _, cmd := range []string{"get", "describe", "audit", "logs", "exec", "cancel"} {
+	for _, cmd := range []string{"get", "describe", "logs", "exec", "cancel"} {
 		code, out, stderr := invoke(cmd, "--help")
 		if code != 0 || !strings.Contains(out, "Usage:") || strings.Contains(out+stderr, "private-token") {
 			t.Errorf("invalid help for %s", cmd)

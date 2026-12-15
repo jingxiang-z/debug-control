@@ -3,7 +3,6 @@ package v1
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/jingxiang-z/sreplane/internal/openapi/v1"
@@ -74,7 +73,7 @@ func (c *Client) ListMachines(ctx context.Context, opts ListMachinesOptions) (*M
 
 // GetMachine retrieves one machine by its full inventory ID.
 func (c *Client) GetMachine(ctx context.Context, machineID string) (*Machine, error) {
-	if strings.TrimSpace(machineID) == "" || strings.ContainsAny(machineID, "/\\") || machineID == "." || machineID == ".." {
+	if !validPathID(machineID) {
 		return nil, errors.New("invalid machine ID")
 	}
 	r, err := c.api.GetMachineWithResponse(ctx, machineID)

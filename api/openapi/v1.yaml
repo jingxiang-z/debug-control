@@ -1,5 +1,75 @@
 components:
   schemas:
+    AuditPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/AuditRecord'
+          type: array
+          uniqueItems: false
+        nextPageToken:
+          type: string
+      required:
+      - items
+      - nextPageToken
+      type: object
+    AuditRecord:
+      properties:
+        action:
+          type: string
+        actor:
+          type: string
+        args:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        bytesTransferred:
+          format: int64
+          type: integer
+        cancellationActor:
+          type: string
+        command:
+          type: string
+        endTime:
+          format: date-time
+          type: string
+        exitCode:
+          format: int32
+          type: integer
+        id:
+          type: string
+        machineId:
+          type: string
+        operationId:
+          type: string
+        originalActor:
+          type: string
+        recordedAt:
+          format: date-time
+          type: string
+        result:
+          type: string
+        source:
+          type: string
+        startTime:
+          format: date-time
+          type: string
+        timeToKillMs:
+          format: int32
+          type: integer
+      required:
+      - action
+      - actor
+      - bytesTransferred
+      - endTime
+      - id
+      - machineId
+      - operationId
+      - recordedAt
+      - result
+      - startTime
+      type: object
     ErrorResponse:
       properties:
         code:
@@ -55,10 +125,127 @@ externalDocs:
   description: ""
   url: https://github.com/jingxiang-z/sreplane/blob/main/README.md
 info:
-  title: SRE Plane inventory API
+  title: SRE Plane operator API
   version: v1
 openapi: 3.1.0
 paths:
+  /api/v1/audits:
+    get:
+      operationId: ListAudits
+      parameters:
+      - description: Exact actor username
+        in: query
+        name: actor
+        schema:
+          type: string
+      - description: Full machine ID
+        in: query
+        name: machineId
+        schema:
+          type: string
+      - description: Action
+        in: query
+        name: action
+        schema:
+          enum:
+          - exec
+          - logs
+          type: string
+      - description: Page size, default 50 and capped at 500
+        in: query
+        name: pageSize
+        schema:
+          minimum: 0
+          type: integer
+      - description: Continuation token from the previous page
+        in: query
+        name: pageToken
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - BearerAuth: []
+      summary: List audit records, newest first
+  /api/v1/audits/{id}:
+    get:
+      operationId: GetAudit
+      parameters:
+      - description: Audit record UUID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditRecord'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - BearerAuth: []
+      summary: Get an audit record
   /api/v1/machines:
     get:
       operationId: ListMachines

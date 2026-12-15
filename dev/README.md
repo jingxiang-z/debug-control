@@ -48,7 +48,7 @@ bin/srectl describe machine 00000000000000000000000000000001
 bin/srectl exec --machine 00000000000000000000000000000001 -- hostname
 bin/srectl logs --machine 00000000000000000000000000000002 \
   --file /var/log/sred-demo/agent.log --tail 20
-bin/srectl audit list --machine 00000000000000000000000000000001
+bin/srectl get audits --machine-id 00000000000000000000000000000001
 
 # Disconnect one machine, then reconnect it.
 docker compose -p sreplane-dev -f dev/compose.yaml stop agent-3
@@ -93,9 +93,9 @@ lowercase hexadecimal machine ID, a dedicated `/var/lib/sred` volume, and an
 address reachable from that host. The development loopback endpoint is only
 reachable from this machine.
 
-## REST inventory
+## REST API
 
-The HTTP service stays inside the cluster. Keep `make dev-api` running for inventory commands. It forwards the service to `127.0.0.1:8080` using the development kubeconfig. Restart the forward after a server rollout.
+The HTTP service stays inside the cluster. Keep `make dev-api` running for inventory and audit commands. It forwards the service to `127.0.0.1:8080` using the development kubeconfig. Restart the forward after a server rollout.
 
 ```sh
 make dev-api
@@ -108,4 +108,12 @@ source .dev/env.sh
 url=http://127.0.0.1:8080/api/v1/machines
 curl --fail-with-body -H "Authorization: Bearer $SRECTL_TOKEN" "$url?pageSize=10"
 curl --fail-with-body -H "Authorization: Bearer $SRECTL_TOKEN" "$url/00000000000000000000000000000001"
+```
+
+To inspect a recorded operation, set `AUDIT_ID` to a record UUID from the ID column of `get audits`. You can also use `-o json` or `-o yaml` for structured output.
+
+```sh
+bin/srectl get audits --action exec --page-size 10
+bin/srectl get audit "$AUDIT_ID" -o json
+bin/srectl describe audit "$AUDIT_ID"
 ```

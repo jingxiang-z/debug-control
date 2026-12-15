@@ -132,7 +132,7 @@ help:
 	@echo "  build          - Build all binaries"
 	@echo "  dev-up         - Start Kind server, PostgreSQL and three Docker agents"
 	@echo "  dev-down       - Stop development workloads, retaining data"
-	@echo "  dev-api        - Forward the inventory API to loopback (foreground)"
+	@echo "  dev-api        - Forward the REST API to loopback (foreground)"
 	@echo "  dev-env        - Refresh the local CLI token"
 	@echo "  dev-reset      - Delete development cluster and agent volumes"
 	@echo "  chart-test     - Check Helm chart rendering"

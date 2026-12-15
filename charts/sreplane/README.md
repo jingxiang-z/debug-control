@@ -37,7 +37,7 @@ not generate or retain their values in the release configuration. The server use
 its Kubernetes service account for TokenReview, SubjectAccessReview, and Machine
 inventory access.
 
-The inventory REST API uses a separate `<server-name>-http` ClusterIP Service. Set `httpService.port` to change its service port (default 8080). The container listens on HTTP port 8080. Keep bearer tokens on trusted networks and terminate TLS before exposing this Service to clients. The [development guide](../../dev/README.md#rest-inventory) shows loopback port forwarding.
+The REST API for inventory and audits uses a separate `<server-name>-http` ClusterIP Service. Set `httpService.port` to change its service port (default 8080). The container listens on HTTP port 8080. Keep bearer tokens on trusted networks and terminate TLS before exposing this Service to clients. The [development guide](../../dev/README.md#rest-api) shows loopback port forwarding.
 
 The gRPC Service defaults to ClusterIP. Configure `service.type` for the deployment's
 networking; `service.nodePort` optionally selects a fixed NodePort. Resource
@@ -98,11 +98,7 @@ ClusterRoleBindings when those access levels are needed. The chart renders rules
 from [role definitions](files/rbac), also exercised by Go authorization tests;
 their baseline names are replaced with namespace- and release-scoped names.
 
-The [V1 access matrix](../../docs/requirements/v1.md#v1-access-control) covers the
-operator RPCs. Viewers read inventory; operators and admins query all audit
-records. Only admins have execution, logs, and cancellation access, within the
-agent account's OS privileges. These roles grant no direct access to Machine
-objects.
+The [V1 access matrix](../../docs/requirements/v1.md#v1-access-control) covers operator access. Viewers read inventory. Operators and admins can list all audit records and retrieve one by UUID. Custom roles need `list` on `audits` for queries and `get` on `audits` for individual records in the `access.sreplane.io` group. Only admins have execution, logs, and cancellation access within the agent account's OS privileges. These roles grant no direct access to Machine objects.
 
 ## Development and CRD generation
 

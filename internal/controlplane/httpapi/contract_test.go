@@ -9,7 +9,7 @@ import (
 )
 
 // Swaggo reads annotations independently of Gin's route registration.
-func TestInventoryContract(t *testing.T) {
+func TestRESTContract(t *testing.T) {
 	raw, err := os.ReadFile("../../../api/openapi/v1.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +27,10 @@ func TestInventoryContract(t *testing.T) {
 	if !strings.HasPrefix(doc.OpenAPI, "3.1.") {
 		t.Fatalf("unexpected OpenAPI version %s", doc.OpenAPI)
 	}
-	expected := map[string]string{"/api/v1/machines": "ListMachines", "/api/v1/machines/{id}": "GetMachine"}
+	expected := map[string]string{
+		"/api/v1/machines": "ListMachines", "/api/v1/machines/{id}": "GetMachine",
+		"/api/v1/audits": "ListAudits", "/api/v1/audits/{id}": "GetAudit",
+	}
 	for _, r := range New(Config{}).Routes() {
 		path := strings.ReplaceAll(r.Path, ":id", "{id}")
 		op := doc.Paths[path][strings.ToLower(r.Method)]

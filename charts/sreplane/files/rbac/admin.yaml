@@ -14,4 +14,4 @@ rules:
     verbs: [get, watch]
   - apiGroups: [access.sreplane.io]
     resources: [audits]
-    verbs: [list]
+    verbs: [get, list]

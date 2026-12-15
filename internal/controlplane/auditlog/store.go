@@ -266,8 +266,7 @@ func (s *Store) List(ctx context.Context, params ListParams) ([]AuditEntry, erro
 	addClause("action", params.Action)
 
 	var queryBuilder strings.Builder
-	queryBuilder.WriteString(`SELECT id, actor, machine, action, command, args, source, result, exit_code, bytes_transferred, start_ts, end_ts, recorded_ts, request_id, cancellation_actor, original_actor, time_to_kill_ms
-FROM audit_records`)
+	queryBuilder.WriteString(selectAuditSQL)
 
 	if len(clauses) > 0 {
 		queryBuilder.WriteString(" WHERE ")
@@ -286,64 +285,10 @@ FROM audit_records`)
 
 	var entries []AuditEntry
 	for rows.Next() {
-		var (
-			entry            AuditEntry
-			command          sql.NullString
-			source           sql.NullString
-			exitCode         sql.NullInt32
-			argsArray        pq.StringArray
-			bytesTransferred sql.NullInt64
-			cancelActor      sql.NullString
-			originalActor    sql.NullString
-			timeToKill       sql.NullInt32
-		)
-		if err := rows.Scan(
-			&entry.ID,
-			&entry.Actor,
-			&entry.Machine,
-			&entry.Action,
-			&command,
-			&argsArray,
-			&source,
-			&entry.Result,
-			&exitCode,
-			&bytesTransferred,
-			&entry.StartTime,
-			&entry.EndTime,
-			&entry.RecordedAt,
-			&entry.RequestID,
-			&cancelActor,
-			&originalActor,
-			&timeToKill,
-		); err != nil {
+		entry, err := scanAudit(rows)
+		if err != nil {
 			return nil, err
 		}
-
-		if command.Valid {
-			entry.Command = command.String
-		}
-		entry.Args = []string(argsArray)
-		if source.Valid {
-			entry.Source = source.String
-		}
-		if exitCode.Valid {
-			val := exitCode.Int32
-			entry.ExitCode = &val
-		}
-		if bytesTransferred.Valid {
-			entry.BytesTransferred = bytesTransferred.Int64
-		}
-		if cancelActor.Valid {
-			entry.CancellationActor = cancelActor.String
-		}
-		if originalActor.Valid {
-			entry.OriginalActor = originalActor.String
-		}
-		if timeToKill.Valid {
-			val := timeToKill.Int32
-			entry.TimeToKillMs = &val
-		}
-
 		entries = append(entries, entry)
 	}
 
@@ -352,4 +297,35 @@ FROM audit_records`)
 	}
 
 	return entries, nil
+}
+
+const selectAuditSQL = `SELECT id, actor, machine, action, command, args, source, result, exit_code, bytes_transferred, start_ts, end_ts, recorded_ts, request_id, cancellation_actor, original_actor, time_to_kill_ms
+FROM audit_records`
+
+// Get retrieves one record by its UUID, returning sql.ErrNoRows if absent.
+func (s *Store) Get(ctx context.Context, id string) (AuditEntry, error) {
+	if s == nil || s.db == nil {
+		return AuditEntry{}, fmt.Errorf("audit store not configured")
+	}
+	return scanAudit(s.db.QueryRowContext(ctx, selectAuditSQL+" WHERE id = $1", id))
+}
+
+func scanAudit(row interface{ Scan(...any) error }) (AuditEntry, error) {
+	var entry AuditEntry
+	var command, source, cancelActor, originalActor sql.NullString
+	var args pq.StringArray
+	var bytes sql.NullInt64
+	err := row.Scan(&entry.ID, &entry.Actor, &entry.Machine, &entry.Action, &command, &args,
+		&source, &entry.Result, &entry.ExitCode, &bytes, &entry.StartTime, &entry.EndTime,
+		&entry.RecordedAt, &entry.RequestID, &cancelActor, &originalActor, &entry.TimeToKillMs)
+	if err != nil {
+		return AuditEntry{}, err
+	}
+	entry.Command = command.String
+	entry.Args = args
+	entry.Source = source.String
+	entry.BytesTransferred = bytes.Int64
+	entry.CancellationActor = cancelActor.String
+	entry.OriginalActor = originalActor.String
+	return entry, nil
 }

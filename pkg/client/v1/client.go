@@ -88,7 +88,7 @@ func (e *APIError) Error() string {
 
 func responseError(status int, responses ...*openapi.ErrorResponse) error {
 	if status == http.StatusOK {
-		return errors.New("invalid inventory response: expected JSON")
+		return errors.New("invalid API response: expected JSON")
 	}
 	for _, r := range responses {
 		if r != nil {
@@ -96,4 +96,8 @@ func responseError(status int, responses ...*openapi.ErrorResponse) error {
 		}
 	}
 	return &APIError{StatusCode: status, Code: "http_error", Message: http.StatusText(status)}
+}
+
+func validPathID(id string) bool {
+	return strings.TrimSpace(id) != "" && !strings.ContainsAny(id, "/\\") && id != "." && id != ".."
 }

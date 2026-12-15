@@ -28,7 +28,7 @@ import (
 func main() {
 	var (
 		listenAddr = flag.String("listen", ":8443", "gRPC listen address for agents and operators")
-		httpAddr   = flag.String("http-listen", "127.0.0.1:8080", "HTTP listen address for the inventory API")
+		httpAddr   = flag.String("http-listen", "127.0.0.1:8080", "HTTP listen address for the REST API")
 		kubeconfig = flag.String("kubeconfig", "", "Path to kubeconfig file (defaults to in-cluster config or ~/.kube/config)")
 		auditDSN   = flag.String("audit-dsn", "postgres://postgres@localhost:5432/sreplane?sslmode=disable", "PostgreSQL DSN for audit log storage (empty to disable)")
 	)
@@ -133,12 +133,12 @@ func main() {
 		os.Exit(1)
 	}
 	gin.SetMode(gin.ReleaseMode)
+	httpCfg := httpapi.Config{MachineClient: machineClient, Authenticator: tokenAuthenticator, Reviewer: reviewer}
+	if auditStore != nil {
+		httpCfg.AuditStore = auditStore
+	}
 	httpServer := &http.Server{
-		Handler: httpapi.New(httpapi.Config{
-			MachineClient: machineClient,
-			Authenticator: tokenAuthenticator,
-			Reviewer:      reviewer,
-		}),
+		Handler:           httpapi.New(httpCfg),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}

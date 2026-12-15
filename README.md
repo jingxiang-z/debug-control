@@ -38,14 +38,18 @@ The Helm chart applies the [PostgreSQL audit migrations](charts/sreplane/files/m
 
 **Development only** — HTTP and gRPC are plaintext. Both operator APIs require Kubernetes bearer tokens. The agent stream does not yet authenticate machine identity. Keep the deployment isolated and use loopback for local access.
 
-## REST inventory API
+## REST API for inventory and audits
 
-The HTTP listener defaults to `-http-listen=127.0.0.1:8080`. The existing gRPC listener (`-listen`) still serves agents and `srectl`. The [OpenAPI document](api/openapi/v1.yaml) covers the two implemented REST operations. Audit queries, command execution, log streaming and cancellation still use gRPC.
+The HTTP listener defaults to `-http-listen=127.0.0.1:8080`. The [OpenAPI document](api/openapi/v1.yaml) covers the four REST operations below. The gRPC listener (`-listen`) continues to serve agents, legacy operator clients and the `exec`, `logs` and `cancel` CLI commands.
 
 - `GET /api/v1/machines` accepts `labelSelector`, `q`, `pageSize` and `pageToken`. Page size defaults to 50 and is capped at 1000. The case-insensitive `q` filter matches IDs and label values within a Kubernetes page. Follow `nextPageToken` even when `items` is empty.
 - `GET /api/v1/machines/{id}` takes the full `id` from a list item. The server omits `lastSeen` until a heartbeat arrives.
+- `GET /api/v1/audits` returns the newest records first. Exact filters for `actor`, `machineId` and `action` (`exec` or `logs`) apply before pagination. The default `pageSize` is 50 and the maximum is 500. Pass `nextPageToken` as `pageToken` with the same filters to continue.
+- `GET /api/v1/audits/{id}` takes the record UUID from the list. Several records may share an `operationId`. Both audit endpoints return HTTP 503 when storage is disabled.
 
-See the [local REST example](dev/README.md#rest-inventory) for authentication and port forwarding. After changing Gin handlers or Swaggo annotations, run `make sdk` to regenerate the OpenAPI 3.1 document and [internal Go client](internal/openapi/v1/client.gen.go). Run `make verify-generated` to check both REST and Kubernetes artifacts for drift. The [public Go SDK](pkg/client/v1) wraps the generated client. Inventory commands now use REST exclusively. Replace `machines list` with `get machines` and `machines get ID` with `describe machine ID`.
+See the [local REST example](dev/README.md#rest-api) for authentication and port forwarding. After changing Gin handlers or Swaggo annotations, run `make sdk` to regenerate the OpenAPI 3.1 document and [internal Go client](internal/openapi/v1/client.gen.go). Run `make verify-generated` to check both REST and Kubernetes artifacts for drift. The [public Go SDK](pkg/client/v1) wraps the generated client.
+
+Inventory and audit commands use REST. Replace `machines list` with `get machines` and `machines get ID` with `describe machine ID`. Replace `audit list --machine ID` with `get audits --machine-id ID`. Use `get audit UUID` or `describe audit UUID` to inspect one record.
 
 ```go
 client, err := v1.NewClient(origin, v1.WithToken(token))
@@ -85,7 +89,7 @@ configuration.
 
 ## Configuration
 
-- `SRECTL_API_URL` (`--api-url`, default `http://127.0.0.1:8080`) selects the REST inventory endpoint. `SRECTL_SERVER` (`--server`) selects the gRPC endpoint for audit, exec, logs and cancel.
+- `SRECTL_API_URL` (`--api-url`, default `http://127.0.0.1:8080`) selects the REST endpoint for inventory and audits. `SRECTL_SERVER` (`--server`) selects the gRPC endpoint for exec, logs and cancel.
 - `srectl` reads `SRECTL_TOKEN`, `SRECTL_KUBECONFIG`, `SRECTL_TIMEOUT`, `SRECTL_CONNECT_TIMEOUT` and `SRECTL_OUTPUT`.
 - `sreplane` uses the `sreplane.io/v1` Kubernetes API group. Its default PostgreSQL database is `sreplane`. Set `-audit-dsn` to select a database.
 - `sred` stores its local audit queue at `/var/lib/sred/audit.queue`.

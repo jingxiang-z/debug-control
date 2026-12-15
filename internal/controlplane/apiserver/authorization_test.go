@@ -82,7 +82,7 @@ func TestV1Roles(t *testing.T) {
 			}
 			expected := []string{"get inventory", "list inventory"}
 			if tc.audits {
-				expected = append(expected, "list audits")
+				expected = append(expected, "get audits", "list audits")
 			}
 			if tc.admin {
 				expected = append(expected, "create cancellations", "create exec", "get logs", "watch logs")

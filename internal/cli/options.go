@@ -47,11 +47,11 @@ func newOptions() *options {
 
 func (o *options) bindFlags(cmd *cobra.Command) {
 	flags := cmd.PersistentFlags()
-	flags.StringVar(&o.Server, "server", o.Server, "gRPC address for audit, exec, logs and cancel")
-	flags.StringVar(&o.APIURL, "api-url", o.APIURL, "REST API origin for machine inventory")
+	flags.StringVar(&o.Server, "server", o.Server, "gRPC address for exec, logs and cancel")
+	flags.StringVar(&o.APIURL, "api-url", o.APIURL, "REST API origin for machines and audits")
 	flags.DurationVar(&o.RequestTimeout, "request-timeout", o.RequestTimeout, "Per-request timeout")
 	flags.DurationVar(&o.DialTimeout, "connect-timeout", o.DialTimeout, "Connection timeout")
-	flags.StringVarP(&o.OutputFormat, "output", "o", o.OutputFormat, "Output format: table, json or yaml (inventory only)")
+	flags.StringVarP(&o.OutputFormat, "output", "o", o.OutputFormat, "Output format: table, json or yaml (get and describe only)")
 	flags.StringVar(&o.Token, "token", o.Token, "Bearer token used for authentication (overrides kubeconfig)")
 	flags.StringVar(&o.Kubeconfig, "kubeconfig", o.Kubeconfig, "Path to kubeconfig for retrieving bearer token")
 }

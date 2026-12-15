@@ -3,8 +3,6 @@ package cli
 import (
 	"fmt"
 	"time"
-
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func humanizeUptime(seconds uint64) string {
@@ -53,11 +51,4 @@ func timeAgoDetailed(ts *time.Time) string {
 	}
 	t := ts.UTC()
 	return fmt.Sprintf("%s (%s ago)", t.Format(time.RFC3339), timeAgo(ts))
-}
-
-func formatTimestampShort(ts *timestamppb.Timestamp) string {
-	if ts == nil {
-		return "-"
-	}
-	return ts.AsTime().UTC().Format(time.RFC3339)
 }

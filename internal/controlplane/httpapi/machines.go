@@ -59,7 +59,7 @@ type listQuery struct {
 // @Failure 503 {object} ErrorResponse
 // @Router /api/v1/machines [get]
 func (s server) listMachines(c *gin.Context) {
-	if !s.authorize(c, "list", "") {
+	if !s.authorize(c, "list", "inventory", "") {
 		return
 	}
 	var q listQuery
@@ -101,7 +101,7 @@ func (s server) listMachines(c *gin.Context) {
 // @Router /api/v1/machines/{id} [get]
 func (s server) getMachine(c *gin.Context) {
 	id := c.Param("id")
-	if !s.authorize(c, "get", id) {
+	if !s.authorize(c, "get", "inventory", id) {
 		return
 	}
 	if len(validation.IsDNS1123Subdomain(id)) != 0 {

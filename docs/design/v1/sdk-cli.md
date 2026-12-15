@@ -67,7 +67,7 @@ for {
 | --- | --- |
 | `get machines -l env=prod` | `ListMachines` |
 | `get machine MACHINE_ID`, `describe machine MACHINE_ID` | `GetMachine` |
-| `get audits --actor USER` | `ListAudits` |
+| `get audits --actor USER --machine-id ID --action exec` | `ListAudits` |
 | `get audit AUDIT_ID`, `describe audit AUDIT_ID` | `GetAudit` |
 | `exec MACHINE_ID -- uptime` | `Exec` |
 | `logs MACHINE_ID --unit kubelet -f`, `logs MACHINE_ID --file PATH` | `Logs` |

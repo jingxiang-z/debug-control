@@ -39,9 +39,9 @@ func (a *app) rootCommand() *cobra.Command {
 	}
 	a.bindFlags(root)
 	get := &cobra.Command{Use: "get", Short: "Retrieve resources"}
-	get.AddCommand(a.getMachinesCmd())
+	get.AddCommand(a.getMachinesCmd(), a.getAuditsCmd())
 	describe := &cobra.Command{Use: "describe", Short: "Show detailed resource information"}
-	describe.AddCommand(a.describeMachineCmd())
-	root.AddCommand(get, describe, a.newExecCmd(), a.newLogsCmd(), a.newCancelCmd(), a.newAuditCmd())
+	describe.AddCommand(a.describeMachineCmd(), a.describeAuditCmd())
+	root.AddCommand(get, describe, a.newExecCmd(), a.newLogsCmd(), a.newCancelCmd())
 	return root
 }

@@ -20,11 +20,11 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
-func (a *app) inventoryClient() (*v1.Client, error) {
+func (a *app) restClient() (*v1.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = (&net.Dialer{Timeout: a.DialTimeout}).DialContext
 	transport.TLSHandshakeTimeout = a.DialTimeout
-	// Each CLI invocation issues one inventory request.
+	// Each CLI invocation issues one REST request.
 	transport.DisableKeepAlives = true
 	return v1.NewClient(a.APIURL,
 		v1.WithHTTPClient(&http.Client{Transport: transport}),
@@ -55,7 +55,7 @@ func (o *options) grpcClient(ctx context.Context) (apiv1.OperatorServiceClient, 
 
 func (o *options) grpcConn(ctx context.Context) (*grpc.ClientConn, error) {
 	if o.OutputFormat == "yaml" {
-		return nil, errors.New("YAML output is available for inventory commands only")
+		return nil, errors.New("YAML output is available for get and describe commands only")
 	}
 	info, err := parseEndpoint(o.Server)
 	if err != nil {

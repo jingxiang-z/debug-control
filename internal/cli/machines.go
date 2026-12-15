@@ -26,7 +26,7 @@ func (a *app) getMachinesCmd() *cobra.Command {
 				}
 				return a.getMachine(cmd.Context(), args[0], false)
 			}
-			client, err := a.inventoryClient()
+			client, err := a.restClient()
 			if err != nil {
 				return err
 			}
@@ -66,7 +66,7 @@ func (a *app) describeMachineCmd() *cobra.Command {
 }
 
 func (a *app) getMachine(parent context.Context, id string, describe bool) error {
-	client, err := a.inventoryClient()
+	client, err := a.restClient()
 	if err != nil {
 		return err
 	}
