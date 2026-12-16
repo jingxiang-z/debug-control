@@ -30,14 +30,15 @@ type Record struct {
 	Attempts    int        `json:"attempts"`     // Number of send attempts
 	LastAttempt int64      `json:"last_attempt"` // Unix milliseconds of last attempt
 
-	// Actual audit payload (one of these will be set)
-	ExecTrailer *agentv1.ExecTrailer `json:"exec_trailer,omitempty"`
-	LogTrailer  *agentv1.LogTrailer  `json:"log_trailer,omitempty"`
+	// Preserve the historical JSON field names when loading older agent volumes.
+	ExecResult *agentv1.ExecResult `json:"exec_trailer,omitempty"`
+	LogResult  *agentv1.LogResult  `json:"log_trailer,omitempty"`
 }
 
 // Queue manages local audit record queue with disk persistence.
 type Queue struct {
 	mu       sync.Mutex
+	reserved map[string]bool
 	queue    []*Record
 	maxSize  int
 	filePath string
@@ -63,6 +64,7 @@ func NewQueue(config QueueConfig) (*Queue, error) {
 
 	q := &Queue{
 		maxSize:  config.MaxSize,
+		reserved: make(map[string]bool),
 		filePath: config.FilePath,
 		queue:    make([]*Record, 0, config.MaxSize),
 		logger:   config.Logger,
@@ -82,6 +84,35 @@ func NewQueue(config QueueConfig) (*Queue, error) {
 	return q, nil
 }
 
+// Reserve protects unacknowledged results from eviction when work arrives faster than storage recovers.
+func (q *Queue) Reserve(id string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.queue)+len(q.reserved) >= q.maxSize || q.reserved[id] || slices.ContainsFunc(q.queue, func(r *Record) bool { return r.ID == id }) {
+		return false
+	}
+	q.reserved[id] = true
+	return true
+}
+
+func (q *Queue) Release(id string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	delete(q.reserved, id)
+}
+
+func (q *Queue) Acknowledge(id string) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for i, r := range q.queue {
+		if id != "" && r.ID == id {
+			q.queue = slices.Delete(q.queue, i, i+1)
+			return q.persistLocked()
+		}
+	}
+	return nil
+}
+
 // Enqueue adds a record to the queue.
 func (q *Queue) Enqueue(record *Record) error {
 	if record == nil {
@@ -96,17 +127,10 @@ func (q *Queue) Enqueue(record *Record) error {
 		record.EnqueuedAt = time.Now().UnixMilli()
 	}
 
-	// Drop oldest if queue is full (LRU eviction)
-	if len(q.queue) >= q.maxSize {
-		if q.logger != nil {
-			q.logger.Warn("audit queue full, dropping oldest record",
-				"queue_size", len(q.queue),
-				"max_size", q.maxSize,
-			)
-		}
-		q.queue = q.queue[1:]
+	delete(q.reserved, record.ID)
+	if len(q.queue)+len(q.reserved) >= q.maxSize {
+		return fmt.Errorf("audit queue full")
 	}
-
 	// Add to queue
 	q.queue = append(q.queue, record)
 
@@ -114,57 +138,15 @@ func (q *Queue) Enqueue(record *Record) error {
 	return q.persistLocked()
 }
 
-// Dequeue removes and returns up to n records from the front of the queue.
-func (q *Queue) Dequeue(n int) []*Record {
-	if n <= 0 {
-		return nil
-	}
-
+// markAttempt ignores a concurrent acknowledgment, even if a new record has the same ID.
+func (q *Queue) markAttempt(record *Record) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-
-	if len(q.queue) == 0 {
+	if !slices.Contains(q.queue, record) {
 		return nil
 	}
-
-	// Take up to n records
-	count := n
-	if count > len(q.queue) {
-		count = len(q.queue)
-	}
-
-	records := make([]*Record, count)
-	copy(records, q.queue[:count])
-
-	// Remove from queue
-	q.queue = q.queue[count:]
-
-	// Persist updated queue to disk
-	if err := q.persistLocked(); err != nil {
-		if q.logger != nil {
-			q.logger.Warn("failed to persist queue after dequeue", "err", err)
-		}
-	}
-
-	return records
-}
-
-// finishUpload updates the exact entry returned by Peek. A skipped record may
-// precede it, and a concurrent enqueue may have evicted it during the send.
-func (q *Queue) finishUpload(record *Record, retry bool) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-
-	i := slices.Index(q.queue, record)
-	if i < 0 {
-		return nil
-	}
-	q.queue = slices.Delete(q.queue, i, i+1)
-	if retry {
-		record.Attempts++
-		record.LastAttempt = time.Now().UnixMilli()
-		q.queue = append(q.queue, record)
-	}
+	record.Attempts++
+	record.LastAttempt = time.Now().UnixMilli()
 	return q.persistLocked()
 }
 
@@ -219,14 +201,9 @@ func (q *Queue) load() error {
 			continue
 		}
 
-		// Only load up to maxSize records
-		if len(q.queue) >= q.maxSize {
-			if q.logger != nil {
-				q.logger.Warn("audit queue file exceeds max size, truncating")
-			}
-			break
+		if recordToMessage(&record) == nil && q.logger != nil {
+			q.logger.Warn("preserving audit entry without a matching dispatch ID, cannot replay", "id", record.ID)
 		}
-
 		q.queue = append(q.queue, &record)
 		loaded++
 	}

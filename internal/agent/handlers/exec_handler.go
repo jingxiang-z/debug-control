@@ -2,43 +2,12 @@ package handlers
 
 import (
 	"context"
-	"fmt"
-	"log/slog"
-	"sync"
-	"time"
 
-	"github.com/jingxiang-z/sreplane/internal/agent/executor"
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
-// ExecHandler handles command execution requests.
-type ExecHandler struct {
-	executor *executor.Executor
-	sendCh   chan *agentv1.LinkMsg
-	logger   *slog.Logger
-
-	mu          sync.Mutex
-	activeExecs map[string]*execContext
-}
-
-type execContext struct {
-	ctx          context.Context
-	cancel       context.CancelFunc
-	cancelTimeMs int64 // Unix milliseconds when cancel was called
-}
-
-// NewExecHandler creates a new execution request handler.
-func NewExecHandler(sendCh chan *agentv1.LinkMsg, logger *slog.Logger) *ExecHandler {
-	return &ExecHandler{
-		executor:    executor.New(logger),
-		sendCh:      sendCh,
-		logger:      logger.With("handler", "exec"),
-		activeExecs: make(map[string]*execContext),
-	}
-}
-
-// HandleExecReq processes an execution request.
-func (h *ExecHandler) HandleExecReq(ctx context.Context, req *agentv1.ExecReq) error {
+// HandleExecRequest processes an execution request.
+func (h *Operations) HandleExecRequest(ctx context.Context, req *agentv1.ExecRequest) error {
 	requestID := req.GetRequestId()
 
 	h.logger.Info("received exec request",
@@ -49,50 +18,23 @@ func (h *ExecHandler) HandleExecReq(ctx context.Context, req *agentv1.ExecReq) e
 
 	// Validate request
 	if requestID == "" {
-		return h.sendNack(requestID, "REQUEST_ID_MISSING")
+		return h.ack(ctx, requestID, "REQUEST_ID_MISSING")
 	}
 	if req.GetCommand() == "" {
-		return h.sendNack(requestID, "COMMAND_MISSING")
+		return h.ack(ctx, requestID, "COMMAND_MISSING")
 	}
 	if req.GetTimeoutSec() == 0 {
-		return h.sendNack(requestID, "TIMEOUT_INVALID")
+		return h.ack(ctx, requestID, "TIMEOUT_INVALID")
 	}
 	if req.GetMaxOutputBytes() == 0 {
-		return h.sendNack(requestID, "MAX_OUTPUT_BYTES_INVALID")
+		return h.ack(ctx, requestID, "MAX_OUTPUT_BYTES_INVALID")
 	}
 
-	// Check if request is already active
-	h.mu.Lock()
-	if _, exists := h.activeExecs[requestID]; exists {
-		h.mu.Unlock()
-		return h.sendNack(requestID, "DUPLICATE_REQUEST_ID")
-	}
-
-	// Create cancellable context for this execution
-	execCtx, cancel := context.WithCancel(ctx)
-	h.activeExecs[requestID] = &execContext{
-		ctx:    execCtx,
-		cancel: cancel,
-	}
-	h.mu.Unlock()
-
-	// Send ACK
-	if err := h.sendAck(requestID, true, ""); err != nil {
-		h.logger.Error("failed to send ACK", "request_id", requestID, "err", err)
-		h.cleanupExec(requestID)
-		return err
-	}
-
-	// Execute in goroutine
-	go h.executeCommand(ctx, execCtx, req)
-
-	return nil
+	return h.start(ctx, requestID, req.AuditId, func(task context.Context) *agentv1.LinkMsg { return h.executeCommand(task, req) })
 }
 
-// executeCommand runs the command and sends results.
-func (h *ExecHandler) executeCommand(session, ctx context.Context, req *agentv1.ExecReq) {
+func (h *Operations) executeCommand(ctx context.Context, req *agentv1.ExecRequest) *agentv1.LinkMsg {
 	requestID := req.GetRequestId()
-	defer h.cleanupExec(requestID)
 
 	// Create chunk sender that wraps chunks in LinkMsg
 	chunkSender := func(chunk *agentv1.ExecChunk) {
@@ -109,102 +51,31 @@ func (h *ExecHandler) executeCommand(session, ctx context.Context, req *agentv1.
 	// Execute the command
 	result, err := h.executor.Execute(ctx, req, chunkSender)
 
-	// Build and send trailer
-	trailer := &agentv1.ExecTrailer{
-		RequestId: requestID,
+	outcome := &agentv1.ExecResult{
+		RequestId: requestID, AuditId: req.AuditId,
 	}
 
 	if err != nil {
 		h.logger.Error("execution failed", "request_id", requestID, "err", err)
-		trailer.ExitCode = -1
-		trailer.Note = "denied"
+		outcome.ExitCode = -1
+		outcome.Note = "denied"
 		if result != nil {
-			trailer.Note = result.Note
+			outcome.Note = result.Note
 		}
 	} else if result != nil {
 		// Execution completed (may have failed, but was attempted)
-		trailer.ExitCode = result.ExitCode
-		trailer.Note = result.Note
-		trailer.ResolvedPath = result.ResolvedPath
-		trailer.BytesStdout = result.BytesStdout
-		trailer.BytesStderr = result.BytesStderr
-		trailer.Sha256StdoutHex = result.SHA256StdoutHex
-		trailer.Sha256StderrHex = result.SHA256StderrHex
-		trailer.TruncatedStdout = result.TruncatedStdout
-		trailer.TruncatedStderr = result.TruncatedStderr
-		trailer.StartUnixMs = result.StartUnixMs
-		trailer.EndUnixMs = result.EndUnixMs
+		outcome.ExitCode = result.ExitCode
+		outcome.Note = result.Note
+		outcome.ResolvedPath = result.ResolvedPath
+		outcome.BytesStdout = result.BytesStdout
+		outcome.BytesStderr = result.BytesStderr
+		outcome.Sha256StdoutHex = result.SHA256StdoutHex
+		outcome.Sha256StderrHex = result.SHA256StderrHex
+		outcome.TruncatedStdout = result.TruncatedStdout
+		outcome.TruncatedStderr = result.TruncatedStderr
+		outcome.StartUnixMs = result.StartUnixMs
+		outcome.EndUnixMs = result.EndUnixMs
 	}
 
-	// Send trailer
-	trailerMsg := &agentv1.LinkMsg{
-		Kind: &agentv1.LinkMsg_ExecTrailer{ExecTrailer: trailer},
-	}
-	select {
-	case h.sendCh <- trailerMsg:
-		h.logger.Info("sent exec trailer", "request_id", requestID, "exit_code", trailer.ExitCode)
-	case <-session.Done():
-		h.logger.Warn("context cancelled while sending trailer", "request_id", requestID)
-	}
-}
-
-// sendAck sends an ACK or NACK message.
-func (h *ExecHandler) sendAck(requestID string, ok bool, reason string) error {
-	ack := &agentv1.Ack{
-		RequestId: requestID,
-		Ok:        ok,
-		Reason:    reason,
-	}
-	msg := &agentv1.LinkMsg{
-		Kind: &agentv1.LinkMsg_Ack{Ack: ack},
-	}
-	h.sendCh <- msg
-	return nil
-}
-
-// sendNack is a convenience wrapper for sending a NACK.
-func (h *ExecHandler) sendNack(requestID string, reason string) error {
-	h.logger.Warn("sending NACK", "request_id", requestID, "reason", reason)
-	return h.sendAck(requestID, false, reason)
-}
-
-// cleanupExec removes an execution from the active tracking map.
-func (h *ExecHandler) cleanupExec(requestID string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if op := h.activeExecs[requestID]; op != nil {
-		op.cancel()
-	}
-	delete(h.activeExecs, requestID)
-}
-
-// CancelExec cancels a running execution.
-func (h *ExecHandler) CancelExec(requestID string) error {
-	h.mu.Lock()
-	execCtx, exists := h.activeExecs[requestID]
-	if !exists {
-		h.mu.Unlock()
-		return fmt.Errorf("request_id %q not found in active executions", requestID)
-	}
-
-	// Mark cancellation time
-	execCtx.cancelTimeMs = time.Now().UnixMilli()
-	h.mu.Unlock()
-
-	// Cancel the context (triggers graceful shutdown in executor)
-	execCtx.cancel()
-
-	h.logger.Info("cancelled execution", "request_id", requestID)
-	return nil
-}
-
-// GetCancelTime returns when a request was cancelled (0 if not cancelled).
-func (h *ExecHandler) GetCancelTime(requestID string) int64 {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if execCtx, exists := h.activeExecs[requestID]; exists {
-		return execCtx.cancelTimeMs
-	}
-	return 0
+	return &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_ExecResult{ExecResult: outcome}}
 }

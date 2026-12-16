@@ -27,6 +27,22 @@ CREATE TABLE audit_records (
   CONSTRAINT no_updates CHECK (recorded_ts = recorded_ts)
 );
 
+-- Only the backend supplies identity and request metadata. A dispatch UUID
+-- survives operation ID reuse and becomes the immutable audit record's ID.
+CREATE TABLE pending_audits (
+  id UUID PRIMARY KEY,
+  machine VARCHAR(255) NOT NULL,
+  request_id VARCHAR(255) NOT NULL,
+  actor VARCHAR(255) NOT NULL,
+  action VARCHAR(50) NOT NULL,
+  command VARCHAR(255),
+  args TEXT[],
+  source VARCHAR(512),
+  cancellation_actor VARCHAR(255),
+  canceled_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Indexes for common query patterns
 CREATE INDEX idx_audit_actor ON audit_records(actor, recorded_ts DESC);
 CREATE INDEX idx_audit_machine ON audit_records(machine, recorded_ts DESC);

@@ -26,7 +26,7 @@ func NewJournalTailer(logger *slog.Logger) *JournalTailer {
 // TailJournal streams logs from journald.
 func (j *JournalTailer) TailJournal(
 	ctx context.Context,
-	req *agentv1.LogReq,
+	req *agentv1.LogRequest,
 	chunkSender func(*agentv1.LogChunk),
 ) (*LogResult, error) {
 	startTime := time.Now()
@@ -199,7 +199,7 @@ loop:
 }
 
 // seekJournal positions the journal based on request parameters.
-func (j *JournalTailer) seekJournal(journal *sdjournal.Journal, req *agentv1.LogReq) error {
+func (j *JournalTailer) seekJournal(journal *sdjournal.Journal, req *agentv1.LogRequest) error {
 	// Priority: since_unix_ms > tail_lines > default (head)
 
 	if req.GetSinceUnixMs() > 0 {
@@ -278,7 +278,7 @@ func (j *JournalTailer) seekToTailLines(journal *sdjournal.Journal, n uint32, re
 // sendMessage sends a journal message as a chunk, applying size limits.
 func (j *JournalTailer) sendMessage(
 	ctx context.Context,
-	req *agentv1.LogReq,
+	req *agentv1.LogRequest,
 	message string,
 	seq *uint64,
 	sizeLimiter *aglimiter.SizeLimiter,

@@ -16,7 +16,7 @@ func (c *Client) runHeartbeatLoop(ctx context.Context, errCh chan error) {
 	defer ticker.Stop()
 
 	// Send initial heartbeat immediately
-	if err := c.sendHeartbeat(); err != nil {
+	if err := c.sendHeartbeat(ctx); err != nil {
 		c.logger.Warn("failed to send initial heartbeat", "err", err)
 	}
 
@@ -25,7 +25,7 @@ func (c *Client) runHeartbeatLoop(ctx context.Context, errCh chan error) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := c.sendHeartbeat(); err != nil {
+			if err := c.sendHeartbeat(ctx); err != nil {
 				c.logger.Warn("failed to send heartbeat", "err", err)
 				// Don't terminate on heartbeat failures
 			}
@@ -34,7 +34,7 @@ func (c *Client) runHeartbeatLoop(ctx context.Context, errCh chan error) {
 }
 
 // sendHeartbeat constructs and sends a status message.
-func (c *Client) sendHeartbeat() error {
+func (c *Client) sendHeartbeat(ctx context.Context) error {
 	// Get connection state
 	connState := c.GetConnectionState()
 
@@ -67,5 +67,5 @@ func (c *Client) sendHeartbeat() error {
 		"uptime_s", status.UptimeS,
 	)
 
-	return c.sendMessage(msg)
+	return c.sendMessage(ctx, msg)
 }

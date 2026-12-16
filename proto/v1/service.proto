@@ -11,9 +11,10 @@ service AgentService {
 message LinkMsg {
   oneof kind {
     // Backend to agent
-    ExecReq exec_req = 1;
-    LogReq log_req = 2;
-    CancelReq cancel_req = 3;
+    ExecRequest exec_request = 1;
+    LogRequest log_request = 2;
+    CancelRequest cancel_request = 3;
+    AuditAck audit_ack = 4;
 
     // Agent to backend
     Ack ack = 10;
@@ -21,14 +22,15 @@ message LinkMsg {
     CtrlError error = 12;
 
     ExecChunk exec_chunk = 20;
-    ExecTrailer exec_trailer = 21;
+    ExecResult exec_result = 21;
     LogChunk log_chunk = 22;
-    LogTrailer log_trailer = 23;
+    LogResult log_result = 23;
+    AuditReplay audit_replay = 24;
   }
 }
 
 // Backend requests
-message ExecReq {
+message ExecRequest {
   string request_id = 1;
   string machine_id = 2;
   string command = 3; // canonical name ("dmesg","ps")
@@ -38,9 +40,10 @@ message ExecReq {
   string actor = 7; // User identity (from TokenReview)
   reserved 8;
   reserved 9;
+  string audit_id = 10;
 }
 
-message LogReq {
+message LogRequest {
   string request_id = 1;
   string machine_id = 2;
   oneof source {
@@ -56,9 +59,10 @@ message LogReq {
   string actor = 11; // User identity (from TokenReview)
   reserved 12;
   reserved 13;
+  string audit_id = 14;
 }
 
-message CancelReq { string request_id = 1; }
+message CancelRequest { string request_id = 1; }
 
 // Agent status and control messages
 message Status {
@@ -104,8 +108,8 @@ message ExecChunk {
   uint64 seq = 4; // per-(request_id,stream)
 }
 
-// Trailer is the terminal event for an exec request_id.
-message ExecTrailer {
+// ExecResult is the terminal event for an exec request_id.
+message ExecResult {
   string request_id = 1;
 
   // Result & provenance
@@ -125,6 +129,7 @@ message ExecTrailer {
 
   int64 start_unix_ms = 12; // agent-side timing
   int64 end_unix_ms = 13;
+  string audit_id = 14;
 }
 
 message LogChunk {
@@ -134,7 +139,7 @@ message LogChunk {
 }
 
 // Terminal event for a log request_id.
-message LogTrailer {
+message LogResult {
   string request_id = 1;
   reserved 2;
   uint64 bytes_sent = 3;
@@ -142,4 +147,18 @@ message LogTrailer {
   string ended_reason = 5; // "eof","canceled","timeout","cap_hit"
   int64 start_unix_ms = 6;
   int64 end_unix_ms = 7;
+  string audit_id = 8;
+}
+
+// Retries never enter a live operation's event stream.
+message AuditReplay {
+  oneof result {
+    ExecResult exec_result = 1;
+    LogResult log_result = 2;
+  }
+}
+
+// Sent only after the result is committed. Audit IDs are unique per dispatch.
+message AuditAck {
+  string audit_id = 1;
 }

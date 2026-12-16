@@ -130,16 +130,18 @@ type LinkMsg struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Kind:
 	//
-	//	*LinkMsg_ExecReq
-	//	*LinkMsg_LogReq
-	//	*LinkMsg_CancelReq
+	//	*LinkMsg_ExecRequest
+	//	*LinkMsg_LogRequest
+	//	*LinkMsg_CancelRequest
+	//	*LinkMsg_AuditAck
 	//	*LinkMsg_Ack
 	//	*LinkMsg_Status
 	//	*LinkMsg_Error
 	//	*LinkMsg_ExecChunk
-	//	*LinkMsg_ExecTrailer
+	//	*LinkMsg_ExecResult
 	//	*LinkMsg_LogChunk
-	//	*LinkMsg_LogTrailer
+	//	*LinkMsg_LogResult
+	//	*LinkMsg_AuditReplay
 	Kind          isLinkMsg_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -182,28 +184,37 @@ func (x *LinkMsg) GetKind() isLinkMsg_Kind {
 	return nil
 }
 
-func (x *LinkMsg) GetExecReq() *ExecReq {
+func (x *LinkMsg) GetExecRequest() *ExecRequest {
 	if x != nil {
-		if x, ok := x.Kind.(*LinkMsg_ExecReq); ok {
-			return x.ExecReq
+		if x, ok := x.Kind.(*LinkMsg_ExecRequest); ok {
+			return x.ExecRequest
 		}
 	}
 	return nil
 }
 
-func (x *LinkMsg) GetLogReq() *LogReq {
+func (x *LinkMsg) GetLogRequest() *LogRequest {
 	if x != nil {
-		if x, ok := x.Kind.(*LinkMsg_LogReq); ok {
-			return x.LogReq
+		if x, ok := x.Kind.(*LinkMsg_LogRequest); ok {
+			return x.LogRequest
 		}
 	}
 	return nil
 }
 
-func (x *LinkMsg) GetCancelReq() *CancelReq {
+func (x *LinkMsg) GetCancelRequest() *CancelRequest {
 	if x != nil {
-		if x, ok := x.Kind.(*LinkMsg_CancelReq); ok {
-			return x.CancelReq
+		if x, ok := x.Kind.(*LinkMsg_CancelRequest); ok {
+			return x.CancelRequest
+		}
+	}
+	return nil
+}
+
+func (x *LinkMsg) GetAuditAck() *AuditAck {
+	if x != nil {
+		if x, ok := x.Kind.(*LinkMsg_AuditAck); ok {
+			return x.AuditAck
 		}
 	}
 	return nil
@@ -245,10 +256,10 @@ func (x *LinkMsg) GetExecChunk() *ExecChunk {
 	return nil
 }
 
-func (x *LinkMsg) GetExecTrailer() *ExecTrailer {
+func (x *LinkMsg) GetExecResult() *ExecResult {
 	if x != nil {
-		if x, ok := x.Kind.(*LinkMsg_ExecTrailer); ok {
-			return x.ExecTrailer
+		if x, ok := x.Kind.(*LinkMsg_ExecResult); ok {
+			return x.ExecResult
 		}
 	}
 	return nil
@@ -263,10 +274,19 @@ func (x *LinkMsg) GetLogChunk() *LogChunk {
 	return nil
 }
 
-func (x *LinkMsg) GetLogTrailer() *LogTrailer {
+func (x *LinkMsg) GetLogResult() *LogResult {
 	if x != nil {
-		if x, ok := x.Kind.(*LinkMsg_LogTrailer); ok {
-			return x.LogTrailer
+		if x, ok := x.Kind.(*LinkMsg_LogResult); ok {
+			return x.LogResult
+		}
+	}
+	return nil
+}
+
+func (x *LinkMsg) GetAuditReplay() *AuditReplay {
+	if x != nil {
+		if x, ok := x.Kind.(*LinkMsg_AuditReplay); ok {
+			return x.AuditReplay
 		}
 	}
 	return nil
@@ -276,17 +296,21 @@ type isLinkMsg_Kind interface {
 	isLinkMsg_Kind()
 }
 
-type LinkMsg_ExecReq struct {
+type LinkMsg_ExecRequest struct {
 	// Backend to agent
-	ExecReq *ExecReq `protobuf:"bytes,1,opt,name=exec_req,json=execReq,proto3,oneof"`
+	ExecRequest *ExecRequest `protobuf:"bytes,1,opt,name=exec_request,json=execRequest,proto3,oneof"`
 }
 
-type LinkMsg_LogReq struct {
-	LogReq *LogReq `protobuf:"bytes,2,opt,name=log_req,json=logReq,proto3,oneof"`
+type LinkMsg_LogRequest struct {
+	LogRequest *LogRequest `protobuf:"bytes,2,opt,name=log_request,json=logRequest,proto3,oneof"`
 }
 
-type LinkMsg_CancelReq struct {
-	CancelReq *CancelReq `protobuf:"bytes,3,opt,name=cancel_req,json=cancelReq,proto3,oneof"`
+type LinkMsg_CancelRequest struct {
+	CancelRequest *CancelRequest `protobuf:"bytes,3,opt,name=cancel_request,json=cancelRequest,proto3,oneof"`
+}
+
+type LinkMsg_AuditAck struct {
+	AuditAck *AuditAck `protobuf:"bytes,4,opt,name=audit_ack,json=auditAck,proto3,oneof"`
 }
 
 type LinkMsg_Ack struct {
@@ -306,23 +330,29 @@ type LinkMsg_ExecChunk struct {
 	ExecChunk *ExecChunk `protobuf:"bytes,20,opt,name=exec_chunk,json=execChunk,proto3,oneof"`
 }
 
-type LinkMsg_ExecTrailer struct {
-	ExecTrailer *ExecTrailer `protobuf:"bytes,21,opt,name=exec_trailer,json=execTrailer,proto3,oneof"`
+type LinkMsg_ExecResult struct {
+	ExecResult *ExecResult `protobuf:"bytes,21,opt,name=exec_result,json=execResult,proto3,oneof"`
 }
 
 type LinkMsg_LogChunk struct {
 	LogChunk *LogChunk `protobuf:"bytes,22,opt,name=log_chunk,json=logChunk,proto3,oneof"`
 }
 
-type LinkMsg_LogTrailer struct {
-	LogTrailer *LogTrailer `protobuf:"bytes,23,opt,name=log_trailer,json=logTrailer,proto3,oneof"`
+type LinkMsg_LogResult struct {
+	LogResult *LogResult `protobuf:"bytes,23,opt,name=log_result,json=logResult,proto3,oneof"`
 }
 
-func (*LinkMsg_ExecReq) isLinkMsg_Kind() {}
+type LinkMsg_AuditReplay struct {
+	AuditReplay *AuditReplay `protobuf:"bytes,24,opt,name=audit_replay,json=auditReplay,proto3,oneof"`
+}
 
-func (*LinkMsg_LogReq) isLinkMsg_Kind() {}
+func (*LinkMsg_ExecRequest) isLinkMsg_Kind() {}
 
-func (*LinkMsg_CancelReq) isLinkMsg_Kind() {}
+func (*LinkMsg_LogRequest) isLinkMsg_Kind() {}
+
+func (*LinkMsg_CancelRequest) isLinkMsg_Kind() {}
+
+func (*LinkMsg_AuditAck) isLinkMsg_Kind() {}
 
 func (*LinkMsg_Ack) isLinkMsg_Kind() {}
 
@@ -332,14 +362,16 @@ func (*LinkMsg_Error) isLinkMsg_Kind() {}
 
 func (*LinkMsg_ExecChunk) isLinkMsg_Kind() {}
 
-func (*LinkMsg_ExecTrailer) isLinkMsg_Kind() {}
+func (*LinkMsg_ExecResult) isLinkMsg_Kind() {}
 
 func (*LinkMsg_LogChunk) isLinkMsg_Kind() {}
 
-func (*LinkMsg_LogTrailer) isLinkMsg_Kind() {}
+func (*LinkMsg_LogResult) isLinkMsg_Kind() {}
+
+func (*LinkMsg_AuditReplay) isLinkMsg_Kind() {}
 
 // Backend requests
-type ExecReq struct {
+type ExecRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	RequestId      string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	MachineId      string                 `protobuf:"bytes,2,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
@@ -348,24 +380,25 @@ type ExecReq struct {
 	TimeoutSec     uint32                 `protobuf:"varint,5,opt,name=timeout_sec,json=timeoutSec,proto3" json:"timeout_sec,omitempty"`
 	MaxOutputBytes uint64                 `protobuf:"varint,6,opt,name=max_output_bytes,json=maxOutputBytes,proto3" json:"max_output_bytes,omitempty"`
 	Actor          string                 `protobuf:"bytes,7,opt,name=actor,proto3" json:"actor,omitempty"` // User identity (from TokenReview)
+	AuditId        string                 `protobuf:"bytes,10,opt,name=audit_id,json=auditId,proto3" json:"audit_id,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
-func (x *ExecReq) Reset() {
-	*x = ExecReq{}
+func (x *ExecRequest) Reset() {
+	*x = ExecRequest{}
 	mi := &file_v1_service_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ExecReq) String() string {
+func (x *ExecRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ExecReq) ProtoMessage() {}
+func (*ExecRequest) ProtoMessage() {}
 
-func (x *ExecReq) ProtoReflect() protoreflect.Message {
+func (x *ExecRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_v1_service_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -377,94 +410,102 @@ func (x *ExecReq) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ExecReq.ProtoReflect.Descriptor instead.
-func (*ExecReq) Descriptor() ([]byte, []int) {
+// Deprecated: Use ExecRequest.ProtoReflect.Descriptor instead.
+func (*ExecRequest) Descriptor() ([]byte, []int) {
 	return file_v1_service_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *ExecReq) GetRequestId() string {
+func (x *ExecRequest) GetRequestId() string {
 	if x != nil {
 		return x.RequestId
 	}
 	return ""
 }
 
-func (x *ExecReq) GetMachineId() string {
+func (x *ExecRequest) GetMachineId() string {
 	if x != nil {
 		return x.MachineId
 	}
 	return ""
 }
 
-func (x *ExecReq) GetCommand() string {
+func (x *ExecRequest) GetCommand() string {
 	if x != nil {
 		return x.Command
 	}
 	return ""
 }
 
-func (x *ExecReq) GetArgs() []string {
+func (x *ExecRequest) GetArgs() []string {
 	if x != nil {
 		return x.Args
 	}
 	return nil
 }
 
-func (x *ExecReq) GetTimeoutSec() uint32 {
+func (x *ExecRequest) GetTimeoutSec() uint32 {
 	if x != nil {
 		return x.TimeoutSec
 	}
 	return 0
 }
 
-func (x *ExecReq) GetMaxOutputBytes() uint64 {
+func (x *ExecRequest) GetMaxOutputBytes() uint64 {
 	if x != nil {
 		return x.MaxOutputBytes
 	}
 	return 0
 }
 
-func (x *ExecReq) GetActor() string {
+func (x *ExecRequest) GetActor() string {
 	if x != nil {
 		return x.Actor
 	}
 	return ""
 }
 
-type LogReq struct {
+func (x *ExecRequest) GetAuditId() string {
+	if x != nil {
+		return x.AuditId
+	}
+	return ""
+}
+
+type LogRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	RequestId string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	MachineId string                 `protobuf:"bytes,2,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
 	// Types that are valid to be assigned to Source:
 	//
-	//	*LogReq_FilePath
-	//	*LogReq_JournalUnit
-	Source             isLogReq_Source `protobuf_oneof:"source"`
-	TailLines          uint32          `protobuf:"varint,5,opt,name=tail_lines,json=tailLines,proto3" json:"tail_lines,omitempty"`
-	SinceUnixMs        int64           `protobuf:"varint,6,opt,name=since_unix_ms,json=sinceUnixMs,proto3" json:"since_unix_ms,omitempty"`
-	Follow             bool            `protobuf:"varint,7,opt,name=follow,proto3" json:"follow,omitempty"`
-	MaxDurationS       uint32          `protobuf:"varint,8,opt,name=max_duration_s,json=maxDurationS,proto3" json:"max_duration_s,omitempty"`
-	MaxBytes           uint64          `protobuf:"varint,9,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
-	MaxRateBytesPerSec uint64          `protobuf:"varint,10,opt,name=max_rate_bytes_per_sec,json=maxRateBytesPerSec,proto3" json:"max_rate_bytes_per_sec,omitempty"` // rate limit for logs
-	Actor              string          `protobuf:"bytes,11,opt,name=actor,proto3" json:"actor,omitempty"`                                                            // User identity (from TokenReview)
+	//	*LogRequest_FilePath
+	//	*LogRequest_JournalUnit
+	Source             isLogRequest_Source `protobuf_oneof:"source"`
+	TailLines          uint32              `protobuf:"varint,5,opt,name=tail_lines,json=tailLines,proto3" json:"tail_lines,omitempty"`
+	SinceUnixMs        int64               `protobuf:"varint,6,opt,name=since_unix_ms,json=sinceUnixMs,proto3" json:"since_unix_ms,omitempty"`
+	Follow             bool                `protobuf:"varint,7,opt,name=follow,proto3" json:"follow,omitempty"`
+	MaxDurationS       uint32              `protobuf:"varint,8,opt,name=max_duration_s,json=maxDurationS,proto3" json:"max_duration_s,omitempty"`
+	MaxBytes           uint64              `protobuf:"varint,9,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
+	MaxRateBytesPerSec uint64              `protobuf:"varint,10,opt,name=max_rate_bytes_per_sec,json=maxRateBytesPerSec,proto3" json:"max_rate_bytes_per_sec,omitempty"` // rate limit for logs
+	Actor              string              `protobuf:"bytes,11,opt,name=actor,proto3" json:"actor,omitempty"`                                                            // User identity (from TokenReview)
+	AuditId            string              `protobuf:"bytes,14,opt,name=audit_id,json=auditId,proto3" json:"audit_id,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
 
-func (x *LogReq) Reset() {
-	*x = LogReq{}
+func (x *LogRequest) Reset() {
+	*x = LogRequest{}
 	mi := &file_v1_service_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LogReq) String() string {
+func (x *LogRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LogReq) ProtoMessage() {}
+func (*LogRequest) ProtoMessage() {}
 
-func (x *LogReq) ProtoReflect() protoreflect.Message {
+func (x *LogRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_v1_service_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -476,136 +517,143 @@ func (x *LogReq) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LogReq.ProtoReflect.Descriptor instead.
-func (*LogReq) Descriptor() ([]byte, []int) {
+// Deprecated: Use LogRequest.ProtoReflect.Descriptor instead.
+func (*LogRequest) Descriptor() ([]byte, []int) {
 	return file_v1_service_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *LogReq) GetRequestId() string {
+func (x *LogRequest) GetRequestId() string {
 	if x != nil {
 		return x.RequestId
 	}
 	return ""
 }
 
-func (x *LogReq) GetMachineId() string {
+func (x *LogRequest) GetMachineId() string {
 	if x != nil {
 		return x.MachineId
 	}
 	return ""
 }
 
-func (x *LogReq) GetSource() isLogReq_Source {
+func (x *LogRequest) GetSource() isLogRequest_Source {
 	if x != nil {
 		return x.Source
 	}
 	return nil
 }
 
-func (x *LogReq) GetFilePath() string {
+func (x *LogRequest) GetFilePath() string {
 	if x != nil {
-		if x, ok := x.Source.(*LogReq_FilePath); ok {
+		if x, ok := x.Source.(*LogRequest_FilePath); ok {
 			return x.FilePath
 		}
 	}
 	return ""
 }
 
-func (x *LogReq) GetJournalUnit() string {
+func (x *LogRequest) GetJournalUnit() string {
 	if x != nil {
-		if x, ok := x.Source.(*LogReq_JournalUnit); ok {
+		if x, ok := x.Source.(*LogRequest_JournalUnit); ok {
 			return x.JournalUnit
 		}
 	}
 	return ""
 }
 
-func (x *LogReq) GetTailLines() uint32 {
+func (x *LogRequest) GetTailLines() uint32 {
 	if x != nil {
 		return x.TailLines
 	}
 	return 0
 }
 
-func (x *LogReq) GetSinceUnixMs() int64 {
+func (x *LogRequest) GetSinceUnixMs() int64 {
 	if x != nil {
 		return x.SinceUnixMs
 	}
 	return 0
 }
 
-func (x *LogReq) GetFollow() bool {
+func (x *LogRequest) GetFollow() bool {
 	if x != nil {
 		return x.Follow
 	}
 	return false
 }
 
-func (x *LogReq) GetMaxDurationS() uint32 {
+func (x *LogRequest) GetMaxDurationS() uint32 {
 	if x != nil {
 		return x.MaxDurationS
 	}
 	return 0
 }
 
-func (x *LogReq) GetMaxBytes() uint64 {
+func (x *LogRequest) GetMaxBytes() uint64 {
 	if x != nil {
 		return x.MaxBytes
 	}
 	return 0
 }
 
-func (x *LogReq) GetMaxRateBytesPerSec() uint64 {
+func (x *LogRequest) GetMaxRateBytesPerSec() uint64 {
 	if x != nil {
 		return x.MaxRateBytesPerSec
 	}
 	return 0
 }
 
-func (x *LogReq) GetActor() string {
+func (x *LogRequest) GetActor() string {
 	if x != nil {
 		return x.Actor
 	}
 	return ""
 }
 
-type isLogReq_Source interface {
-	isLogReq_Source()
+func (x *LogRequest) GetAuditId() string {
+	if x != nil {
+		return x.AuditId
+	}
+	return ""
 }
 
-type LogReq_FilePath struct {
+type isLogRequest_Source interface {
+	isLogRequest_Source()
+}
+
+type LogRequest_FilePath struct {
 	FilePath string `protobuf:"bytes,3,opt,name=file_path,json=filePath,proto3,oneof"` // absolute path
 }
 
-type LogReq_JournalUnit struct {
+type LogRequest_JournalUnit struct {
 	JournalUnit string `protobuf:"bytes,4,opt,name=journal_unit,json=journalUnit,proto3,oneof"` // journald unit
 }
 
-func (*LogReq_FilePath) isLogReq_Source() {}
+func (*LogRequest_FilePath) isLogRequest_Source() {}
 
-func (*LogReq_JournalUnit) isLogReq_Source() {}
+func (*LogRequest_JournalUnit) isLogRequest_Source() {}
 
-type CancelReq struct {
+type CancelRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *CancelReq) Reset() {
-	*x = CancelReq{}
+func (x *CancelRequest) Reset() {
+	*x = CancelRequest{}
 	mi := &file_v1_service_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *CancelReq) String() string {
+func (x *CancelRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*CancelReq) ProtoMessage() {}
+func (*CancelRequest) ProtoMessage() {}
 
-func (x *CancelReq) ProtoReflect() protoreflect.Message {
+func (x *CancelRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_v1_service_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -617,12 +665,12 @@ func (x *CancelReq) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use CancelReq.ProtoReflect.Descriptor instead.
-func (*CancelReq) Descriptor() ([]byte, []int) {
+// Deprecated: Use CancelRequest.ProtoReflect.Descriptor instead.
+func (*CancelRequest) Descriptor() ([]byte, []int) {
 	return file_v1_service_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *CancelReq) GetRequestId() string {
+func (x *CancelRequest) GetRequestId() string {
 	if x != nil {
 		return x.RequestId
 	}
@@ -902,8 +950,8 @@ func (x *ExecChunk) GetSeq() uint64 {
 	return 0
 }
 
-// Trailer is the terminal event for an exec request_id.
-type ExecTrailer struct {
+// ExecResult is the terminal event for an exec request_id.
+type ExecResult struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	RequestId string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	// Result & provenance
@@ -919,24 +967,25 @@ type ExecTrailer struct {
 	TruncatedStderr bool   `protobuf:"varint,11,opt,name=truncated_stderr,json=truncatedStderr,proto3" json:"truncated_stderr,omitempty"`
 	StartUnixMs     int64  `protobuf:"varint,12,opt,name=start_unix_ms,json=startUnixMs,proto3" json:"start_unix_ms,omitempty"` // agent-side timing
 	EndUnixMs       int64  `protobuf:"varint,13,opt,name=end_unix_ms,json=endUnixMs,proto3" json:"end_unix_ms,omitempty"`
+	AuditId         string `protobuf:"bytes,14,opt,name=audit_id,json=auditId,proto3" json:"audit_id,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
-func (x *ExecTrailer) Reset() {
-	*x = ExecTrailer{}
+func (x *ExecResult) Reset() {
+	*x = ExecResult{}
 	mi := &file_v1_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ExecTrailer) String() string {
+func (x *ExecResult) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ExecTrailer) ProtoMessage() {}
+func (*ExecResult) ProtoMessage() {}
 
-func (x *ExecTrailer) ProtoReflect() protoreflect.Message {
+func (x *ExecResult) ProtoReflect() protoreflect.Message {
 	mi := &file_v1_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -948,93 +997,100 @@ func (x *ExecTrailer) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ExecTrailer.ProtoReflect.Descriptor instead.
-func (*ExecTrailer) Descriptor() ([]byte, []int) {
+// Deprecated: Use ExecResult.ProtoReflect.Descriptor instead.
+func (*ExecResult) Descriptor() ([]byte, []int) {
 	return file_v1_service_proto_rawDescGZIP(), []int{8}
 }
 
-func (x *ExecTrailer) GetRequestId() string {
+func (x *ExecResult) GetRequestId() string {
 	if x != nil {
 		return x.RequestId
 	}
 	return ""
 }
 
-func (x *ExecTrailer) GetExitCode() int32 {
+func (x *ExecResult) GetExitCode() int32 {
 	if x != nil {
 		return x.ExitCode
 	}
 	return 0
 }
 
-func (x *ExecTrailer) GetNote() string {
+func (x *ExecResult) GetNote() string {
 	if x != nil {
 		return x.Note
 	}
 	return ""
 }
 
-func (x *ExecTrailer) GetResolvedPath() string {
+func (x *ExecResult) GetResolvedPath() string {
 	if x != nil {
 		return x.ResolvedPath
 	}
 	return ""
 }
 
-func (x *ExecTrailer) GetBytesStdout() uint64 {
+func (x *ExecResult) GetBytesStdout() uint64 {
 	if x != nil {
 		return x.BytesStdout
 	}
 	return 0
 }
 
-func (x *ExecTrailer) GetBytesStderr() uint64 {
+func (x *ExecResult) GetBytesStderr() uint64 {
 	if x != nil {
 		return x.BytesStderr
 	}
 	return 0
 }
 
-func (x *ExecTrailer) GetSha256StdoutHex() string {
+func (x *ExecResult) GetSha256StdoutHex() string {
 	if x != nil {
 		return x.Sha256StdoutHex
 	}
 	return ""
 }
 
-func (x *ExecTrailer) GetSha256StderrHex() string {
+func (x *ExecResult) GetSha256StderrHex() string {
 	if x != nil {
 		return x.Sha256StderrHex
 	}
 	return ""
 }
 
-func (x *ExecTrailer) GetTruncatedStdout() bool {
+func (x *ExecResult) GetTruncatedStdout() bool {
 	if x != nil {
 		return x.TruncatedStdout
 	}
 	return false
 }
 
-func (x *ExecTrailer) GetTruncatedStderr() bool {
+func (x *ExecResult) GetTruncatedStderr() bool {
 	if x != nil {
 		return x.TruncatedStderr
 	}
 	return false
 }
 
-func (x *ExecTrailer) GetStartUnixMs() int64 {
+func (x *ExecResult) GetStartUnixMs() int64 {
 	if x != nil {
 		return x.StartUnixMs
 	}
 	return 0
 }
 
-func (x *ExecTrailer) GetEndUnixMs() int64 {
+func (x *ExecResult) GetEndUnixMs() int64 {
 	if x != nil {
 		return x.EndUnixMs
 	}
 	return 0
+}
+
+func (x *ExecResult) GetAuditId() string {
+	if x != nil {
+		return x.AuditId
+	}
+	return ""
 }
 
 type LogChunk struct {
@@ -1098,7 +1154,7 @@ func (x *LogChunk) GetSeq() uint64 {
 }
 
 // Terminal event for a log request_id.
-type LogTrailer struct {
+type LogResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	BytesSent     uint64                 `protobuf:"varint,3,opt,name=bytes_sent,json=bytesSent,proto3" json:"bytes_sent,omitempty"`
@@ -1106,24 +1162,25 @@ type LogTrailer struct {
 	EndedReason   string                 `protobuf:"bytes,5,opt,name=ended_reason,json=endedReason,proto3" json:"ended_reason,omitempty"` // "eof","canceled","timeout","cap_hit"
 	StartUnixMs   int64                  `protobuf:"varint,6,opt,name=start_unix_ms,json=startUnixMs,proto3" json:"start_unix_ms,omitempty"`
 	EndUnixMs     int64                  `protobuf:"varint,7,opt,name=end_unix_ms,json=endUnixMs,proto3" json:"end_unix_ms,omitempty"`
+	AuditId       string                 `protobuf:"bytes,8,opt,name=audit_id,json=auditId,proto3" json:"audit_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LogTrailer) Reset() {
-	*x = LogTrailer{}
+func (x *LogResult) Reset() {
+	*x = LogResult{}
 	mi := &file_v1_service_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LogTrailer) String() string {
+func (x *LogResult) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LogTrailer) ProtoMessage() {}
+func (*LogResult) ProtoMessage() {}
 
-func (x *LogTrailer) ProtoReflect() protoreflect.Message {
+func (x *LogResult) ProtoReflect() protoreflect.Message {
 	mi := &file_v1_service_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1135,75 +1192,213 @@ func (x *LogTrailer) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LogTrailer.ProtoReflect.Descriptor instead.
-func (*LogTrailer) Descriptor() ([]byte, []int) {
+// Deprecated: Use LogResult.ProtoReflect.Descriptor instead.
+func (*LogResult) Descriptor() ([]byte, []int) {
 	return file_v1_service_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *LogTrailer) GetRequestId() string {
+func (x *LogResult) GetRequestId() string {
 	if x != nil {
 		return x.RequestId
 	}
 	return ""
 }
 
-func (x *LogTrailer) GetBytesSent() uint64 {
+func (x *LogResult) GetBytesSent() uint64 {
 	if x != nil {
 		return x.BytesSent
 	}
 	return 0
 }
 
-func (x *LogTrailer) GetTruncated() bool {
+func (x *LogResult) GetTruncated() bool {
 	if x != nil {
 		return x.Truncated
 	}
 	return false
 }
 
-func (x *LogTrailer) GetEndedReason() string {
+func (x *LogResult) GetEndedReason() string {
 	if x != nil {
 		return x.EndedReason
 	}
 	return ""
 }
 
-func (x *LogTrailer) GetStartUnixMs() int64 {
+func (x *LogResult) GetStartUnixMs() int64 {
 	if x != nil {
 		return x.StartUnixMs
 	}
 	return 0
 }
 
-func (x *LogTrailer) GetEndUnixMs() int64 {
+func (x *LogResult) GetEndUnixMs() int64 {
 	if x != nil {
 		return x.EndUnixMs
 	}
 	return 0
 }
 
+func (x *LogResult) GetAuditId() string {
+	if x != nil {
+		return x.AuditId
+	}
+	return ""
+}
+
+// Retries never enter a live operation's event stream.
+type AuditReplay struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Result:
+	//
+	//	*AuditReplay_ExecResult
+	//	*AuditReplay_LogResult
+	Result        isAuditReplay_Result `protobuf_oneof:"result"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AuditReplay) Reset() {
+	*x = AuditReplay{}
+	mi := &file_v1_service_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AuditReplay) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AuditReplay) ProtoMessage() {}
+
+func (x *AuditReplay) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_service_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AuditReplay.ProtoReflect.Descriptor instead.
+func (*AuditReplay) Descriptor() ([]byte, []int) {
+	return file_v1_service_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *AuditReplay) GetResult() isAuditReplay_Result {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+func (x *AuditReplay) GetExecResult() *ExecResult {
+	if x != nil {
+		if x, ok := x.Result.(*AuditReplay_ExecResult); ok {
+			return x.ExecResult
+		}
+	}
+	return nil
+}
+
+func (x *AuditReplay) GetLogResult() *LogResult {
+	if x != nil {
+		if x, ok := x.Result.(*AuditReplay_LogResult); ok {
+			return x.LogResult
+		}
+	}
+	return nil
+}
+
+type isAuditReplay_Result interface {
+	isAuditReplay_Result()
+}
+
+type AuditReplay_ExecResult struct {
+	ExecResult *ExecResult `protobuf:"bytes,1,opt,name=exec_result,json=execResult,proto3,oneof"`
+}
+
+type AuditReplay_LogResult struct {
+	LogResult *LogResult `protobuf:"bytes,2,opt,name=log_result,json=logResult,proto3,oneof"`
+}
+
+func (*AuditReplay_ExecResult) isAuditReplay_Result() {}
+
+func (*AuditReplay_LogResult) isAuditReplay_Result() {}
+
+// Sent only after the result is committed. Audit IDs are unique per dispatch.
+type AuditAck struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AuditId       string                 `protobuf:"bytes,1,opt,name=audit_id,json=auditId,proto3" json:"audit_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AuditAck) Reset() {
+	*x = AuditAck{}
+	mi := &file_v1_service_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AuditAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AuditAck) ProtoMessage() {}
+
+func (x *AuditAck) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_service_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AuditAck.ProtoReflect.Descriptor instead.
+func (*AuditAck) Descriptor() ([]byte, []int) {
+	return file_v1_service_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *AuditAck) GetAuditId() string {
+	if x != nil {
+		return x.AuditId
+	}
+	return ""
+}
+
 var File_v1_service_proto protoreflect.FileDescriptor
 
 const file_v1_service_proto_rawDesc = "" +
 	"\n" +
-	"\x10v1/service.proto\x12\bagent.v1\"\xfe\x03\n" +
-	"\aLinkMsg\x12.\n" +
-	"\bexec_req\x18\x01 \x01(\v2\x11.agent.v1.ExecReqH\x00R\aexecReq\x12+\n" +
-	"\alog_req\x18\x02 \x01(\v2\x10.agent.v1.LogReqH\x00R\x06logReq\x124\n" +
-	"\n" +
-	"cancel_req\x18\x03 \x01(\v2\x13.agent.v1.CancelReqH\x00R\tcancelReq\x12!\n" +
+	"\x10v1/service.proto\x12\bagent.v1\"\x8b\x05\n" +
+	"\aLinkMsg\x12:\n" +
+	"\fexec_request\x18\x01 \x01(\v2\x15.agent.v1.ExecRequestH\x00R\vexecRequest\x127\n" +
+	"\vlog_request\x18\x02 \x01(\v2\x14.agent.v1.LogRequestH\x00R\n" +
+	"logRequest\x12@\n" +
+	"\x0ecancel_request\x18\x03 \x01(\v2\x17.agent.v1.CancelRequestH\x00R\rcancelRequest\x121\n" +
+	"\taudit_ack\x18\x04 \x01(\v2\x12.agent.v1.AuditAckH\x00R\bauditAck\x12!\n" +
 	"\x03ack\x18\n" +
 	" \x01(\v2\r.agent.v1.AckH\x00R\x03ack\x12*\n" +
 	"\x06status\x18\v \x01(\v2\x10.agent.v1.StatusH\x00R\x06status\x12+\n" +
 	"\x05error\x18\f \x01(\v2\x13.agent.v1.CtrlErrorH\x00R\x05error\x124\n" +
 	"\n" +
-	"exec_chunk\x18\x14 \x01(\v2\x13.agent.v1.ExecChunkH\x00R\texecChunk\x12:\n" +
-	"\fexec_trailer\x18\x15 \x01(\v2\x15.agent.v1.ExecTrailerH\x00R\vexecTrailer\x121\n" +
-	"\tlog_chunk\x18\x16 \x01(\v2\x12.agent.v1.LogChunkH\x00R\blogChunk\x127\n" +
-	"\vlog_trailer\x18\x17 \x01(\v2\x14.agent.v1.LogTrailerH\x00R\n" +
-	"logTrailerB\x06\n" +
-	"\x04kind\"\xe2\x01\n" +
-	"\aExecReq\x12\x1d\n" +
+	"exec_chunk\x18\x14 \x01(\v2\x13.agent.v1.ExecChunkH\x00R\texecChunk\x127\n" +
+	"\vexec_result\x18\x15 \x01(\v2\x14.agent.v1.ExecResultH\x00R\n" +
+	"execResult\x121\n" +
+	"\tlog_chunk\x18\x16 \x01(\v2\x12.agent.v1.LogChunkH\x00R\blogChunk\x124\n" +
+	"\n" +
+	"log_result\x18\x17 \x01(\v2\x13.agent.v1.LogResultH\x00R\tlogResult\x12:\n" +
+	"\faudit_replay\x18\x18 \x01(\v2\x15.agent.v1.AuditReplayH\x00R\vauditReplayB\x06\n" +
+	"\x04kind\"\x81\x02\n" +
+	"\vExecRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
 	"\n" +
@@ -1213,9 +1408,12 @@ const file_v1_service_proto_rawDesc = "" +
 	"\vtimeout_sec\x18\x05 \x01(\rR\n" +
 	"timeoutSec\x12(\n" +
 	"\x10max_output_bytes\x18\x06 \x01(\x04R\x0emaxOutputBytes\x12\x14\n" +
-	"\x05actor\x18\a \x01(\tR\x05actorJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
-	"\"\x88\x03\n" +
-	"\x06LogReq\x12\x1d\n" +
+	"\x05actor\x18\a \x01(\tR\x05actor\x12\x19\n" +
+	"\baudit_id\x18\n" +
+	" \x01(\tR\aauditIdJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"\"\xa7\x03\n" +
+	"\n" +
+	"LogRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
 	"\n" +
@@ -1230,9 +1428,10 @@ const file_v1_service_proto_rawDesc = "" +
 	"\tmax_bytes\x18\t \x01(\x04R\bmaxBytes\x122\n" +
 	"\x16max_rate_bytes_per_sec\x18\n" +
 	" \x01(\x04R\x12maxRateBytesPerSec\x12\x14\n" +
-	"\x05actor\x18\v \x01(\tR\x05actorB\b\n" +
-	"\x06sourceJ\x04\b\f\x10\rJ\x04\b\r\x10\x0e\"*\n" +
-	"\tCancelReq\x12\x1d\n" +
+	"\x05actor\x18\v \x01(\tR\x05actor\x12\x19\n" +
+	"\baudit_id\x18\x0e \x01(\tR\aauditIdB\b\n" +
+	"\x06sourceJ\x04\b\f\x10\rJ\x04\b\r\x10\x0e\".\n" +
+	"\rCancelRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\"\xac\x01\n" +
 	"\x06Status\x12\x1d\n" +
@@ -1258,8 +1457,9 @@ const file_v1_service_proto_rawDesc = "" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12,\n" +
 	"\x06stream\x18\x02 \x01(\x0e2\x14.agent.v1.ExecStreamR\x06stream\x12\x12\n" +
 	"\x04data\x18\x03 \x01(\fR\x04data\x12\x10\n" +
-	"\x03seq\x18\x04 \x01(\x04R\x03seq\"\xc0\x03\n" +
-	"\vExecTrailer\x12\x1d\n" +
+	"\x03seq\x18\x04 \x01(\x04R\x03seq\"\xda\x03\n" +
+	"\n" +
+	"ExecResult\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1b\n" +
 	"\texit_code\x18\x02 \x01(\x05R\bexitCode\x12\x12\n" +
@@ -1273,14 +1473,14 @@ const file_v1_service_proto_rawDesc = "" +
 	" \x01(\bR\x0ftruncatedStdout\x12)\n" +
 	"\x10truncated_stderr\x18\v \x01(\bR\x0ftruncatedStderr\x12\"\n" +
 	"\rstart_unix_ms\x18\f \x01(\x03R\vstartUnixMs\x12\x1e\n" +
-	"\vend_unix_ms\x18\r \x01(\x03R\tendUnixMsJ\x04\b\x04\x10\x05\"O\n" +
+	"\vend_unix_ms\x18\r \x01(\x03R\tendUnixMs\x12\x19\n" +
+	"\baudit_id\x18\x0e \x01(\tR\aauditIdJ\x04\b\x04\x10\x05\"O\n" +
 	"\bLogChunk\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\x12\x10\n" +
-	"\x03seq\x18\x03 \x01(\x04R\x03seq\"\xd5\x01\n" +
-	"\n" +
-	"LogTrailer\x12\x1d\n" +
+	"\x03seq\x18\x03 \x01(\x04R\x03seq\"\xef\x01\n" +
+	"\tLogResult\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
 	"\n" +
@@ -1288,7 +1488,16 @@ const file_v1_service_proto_rawDesc = "" +
 	"\ttruncated\x18\x04 \x01(\bR\ttruncated\x12!\n" +
 	"\fended_reason\x18\x05 \x01(\tR\vendedReason\x12\"\n" +
 	"\rstart_unix_ms\x18\x06 \x01(\x03R\vstartUnixMs\x12\x1e\n" +
-	"\vend_unix_ms\x18\a \x01(\x03R\tendUnixMsJ\x04\b\x02\x10\x03*p\n" +
+	"\vend_unix_ms\x18\a \x01(\x03R\tendUnixMs\x12\x19\n" +
+	"\baudit_id\x18\b \x01(\tR\aauditIdJ\x04\b\x02\x10\x03\"\x86\x01\n" +
+	"\vAuditReplay\x127\n" +
+	"\vexec_result\x18\x01 \x01(\v2\x14.agent.v1.ExecResultH\x00R\n" +
+	"execResult\x124\n" +
+	"\n" +
+	"log_result\x18\x02 \x01(\v2\x13.agent.v1.LogResultH\x00R\tlogResultB\b\n" +
+	"\x06result\"%\n" +
+	"\bAuditAck\x12\x19\n" +
+	"\baudit_id\x18\x01 \x01(\tR\aauditId*p\n" +
 	"\rCtrlErrorCode\x12\x1f\n" +
 	"\x1bCTRL_ERROR_CODE_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vBAD_REQUEST\x10\x01\x12\x10\n" +
@@ -1318,42 +1527,48 @@ func file_v1_service_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_service_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_v1_service_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_v1_service_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_v1_service_proto_goTypes = []any{
-	(CtrlErrorCode)(0),  // 0: agent.v1.CtrlErrorCode
-	(ExecStream)(0),     // 1: agent.v1.ExecStream
-	(*LinkMsg)(nil),     // 2: agent.v1.LinkMsg
-	(*ExecReq)(nil),     // 3: agent.v1.ExecReq
-	(*LogReq)(nil),      // 4: agent.v1.LogReq
-	(*CancelReq)(nil),   // 5: agent.v1.CancelReq
-	(*Status)(nil),      // 6: agent.v1.Status
-	(*Ack)(nil),         // 7: agent.v1.Ack
-	(*CtrlError)(nil),   // 8: agent.v1.CtrlError
-	(*ExecChunk)(nil),   // 9: agent.v1.ExecChunk
-	(*ExecTrailer)(nil), // 10: agent.v1.ExecTrailer
-	(*LogChunk)(nil),    // 11: agent.v1.LogChunk
-	(*LogTrailer)(nil),  // 12: agent.v1.LogTrailer
+	(CtrlErrorCode)(0),    // 0: agent.v1.CtrlErrorCode
+	(ExecStream)(0),       // 1: agent.v1.ExecStream
+	(*LinkMsg)(nil),       // 2: agent.v1.LinkMsg
+	(*ExecRequest)(nil),   // 3: agent.v1.ExecRequest
+	(*LogRequest)(nil),    // 4: agent.v1.LogRequest
+	(*CancelRequest)(nil), // 5: agent.v1.CancelRequest
+	(*Status)(nil),        // 6: agent.v1.Status
+	(*Ack)(nil),           // 7: agent.v1.Ack
+	(*CtrlError)(nil),     // 8: agent.v1.CtrlError
+	(*ExecChunk)(nil),     // 9: agent.v1.ExecChunk
+	(*ExecResult)(nil),    // 10: agent.v1.ExecResult
+	(*LogChunk)(nil),      // 11: agent.v1.LogChunk
+	(*LogResult)(nil),     // 12: agent.v1.LogResult
+	(*AuditReplay)(nil),   // 13: agent.v1.AuditReplay
+	(*AuditAck)(nil),      // 14: agent.v1.AuditAck
 }
 var file_v1_service_proto_depIdxs = []int32{
-	3,  // 0: agent.v1.LinkMsg.exec_req:type_name -> agent.v1.ExecReq
-	4,  // 1: agent.v1.LinkMsg.log_req:type_name -> agent.v1.LogReq
-	5,  // 2: agent.v1.LinkMsg.cancel_req:type_name -> agent.v1.CancelReq
-	7,  // 3: agent.v1.LinkMsg.ack:type_name -> agent.v1.Ack
-	6,  // 4: agent.v1.LinkMsg.status:type_name -> agent.v1.Status
-	8,  // 5: agent.v1.LinkMsg.error:type_name -> agent.v1.CtrlError
-	9,  // 6: agent.v1.LinkMsg.exec_chunk:type_name -> agent.v1.ExecChunk
-	10, // 7: agent.v1.LinkMsg.exec_trailer:type_name -> agent.v1.ExecTrailer
-	11, // 8: agent.v1.LinkMsg.log_chunk:type_name -> agent.v1.LogChunk
-	12, // 9: agent.v1.LinkMsg.log_trailer:type_name -> agent.v1.LogTrailer
-	0,  // 10: agent.v1.CtrlError.code:type_name -> agent.v1.CtrlErrorCode
-	1,  // 11: agent.v1.ExecChunk.stream:type_name -> agent.v1.ExecStream
-	2,  // 12: agent.v1.AgentService.Stream:input_type -> agent.v1.LinkMsg
-	2,  // 13: agent.v1.AgentService.Stream:output_type -> agent.v1.LinkMsg
-	13, // [13:14] is the sub-list for method output_type
-	12, // [12:13] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	3,  // 0: agent.v1.LinkMsg.exec_request:type_name -> agent.v1.ExecRequest
+	4,  // 1: agent.v1.LinkMsg.log_request:type_name -> agent.v1.LogRequest
+	5,  // 2: agent.v1.LinkMsg.cancel_request:type_name -> agent.v1.CancelRequest
+	14, // 3: agent.v1.LinkMsg.audit_ack:type_name -> agent.v1.AuditAck
+	7,  // 4: agent.v1.LinkMsg.ack:type_name -> agent.v1.Ack
+	6,  // 5: agent.v1.LinkMsg.status:type_name -> agent.v1.Status
+	8,  // 6: agent.v1.LinkMsg.error:type_name -> agent.v1.CtrlError
+	9,  // 7: agent.v1.LinkMsg.exec_chunk:type_name -> agent.v1.ExecChunk
+	10, // 8: agent.v1.LinkMsg.exec_result:type_name -> agent.v1.ExecResult
+	11, // 9: agent.v1.LinkMsg.log_chunk:type_name -> agent.v1.LogChunk
+	12, // 10: agent.v1.LinkMsg.log_result:type_name -> agent.v1.LogResult
+	13, // 11: agent.v1.LinkMsg.audit_replay:type_name -> agent.v1.AuditReplay
+	0,  // 12: agent.v1.CtrlError.code:type_name -> agent.v1.CtrlErrorCode
+	1,  // 13: agent.v1.ExecChunk.stream:type_name -> agent.v1.ExecStream
+	10, // 14: agent.v1.AuditReplay.exec_result:type_name -> agent.v1.ExecResult
+	12, // 15: agent.v1.AuditReplay.log_result:type_name -> agent.v1.LogResult
+	2,  // 16: agent.v1.AgentService.Stream:input_type -> agent.v1.LinkMsg
+	2,  // 17: agent.v1.AgentService.Stream:output_type -> agent.v1.LinkMsg
+	17, // [17:18] is the sub-list for method output_type
+	16, // [16:17] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_v1_service_proto_init() }
@@ -1362,20 +1577,26 @@ func file_v1_service_proto_init() {
 		return
 	}
 	file_v1_service_proto_msgTypes[0].OneofWrappers = []any{
-		(*LinkMsg_ExecReq)(nil),
-		(*LinkMsg_LogReq)(nil),
-		(*LinkMsg_CancelReq)(nil),
+		(*LinkMsg_ExecRequest)(nil),
+		(*LinkMsg_LogRequest)(nil),
+		(*LinkMsg_CancelRequest)(nil),
+		(*LinkMsg_AuditAck)(nil),
 		(*LinkMsg_Ack)(nil),
 		(*LinkMsg_Status)(nil),
 		(*LinkMsg_Error)(nil),
 		(*LinkMsg_ExecChunk)(nil),
-		(*LinkMsg_ExecTrailer)(nil),
+		(*LinkMsg_ExecResult)(nil),
 		(*LinkMsg_LogChunk)(nil),
-		(*LinkMsg_LogTrailer)(nil),
+		(*LinkMsg_LogResult)(nil),
+		(*LinkMsg_AuditReplay)(nil),
 	}
 	file_v1_service_proto_msgTypes[2].OneofWrappers = []any{
-		(*LogReq_FilePath)(nil),
-		(*LogReq_JournalUnit)(nil),
+		(*LogRequest_FilePath)(nil),
+		(*LogRequest_JournalUnit)(nil),
+	}
+	file_v1_service_proto_msgTypes[11].OneofWrappers = []any{
+		(*AuditReplay_ExecResult)(nil),
+		(*AuditReplay_LogResult)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1383,7 +1604,7 @@ func file_v1_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_service_proto_rawDesc), len(file_v1_service_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   11,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

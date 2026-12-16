@@ -39,12 +39,13 @@ type Config struct {
 
 // MessageHandler receives events emitted by connected agents.
 type MessageHandler interface {
+	HandleAuditReplay(string, *agentv1.AuditReplay, Session)
 	HandleAgentAck(machineID string, ack *agentv1.Ack)
 	HandleAgentCtrlError(machineID string, ctrlErr *agentv1.CtrlError)
 	HandleExecChunk(machineID string, chunk *agentv1.ExecChunk)
-	HandleExecTrailer(machineID string, trailer *agentv1.ExecTrailer)
+	HandleExecResult(machineID string, outcome *agentv1.ExecResult)
 	HandleLogChunk(machineID string, chunk *agentv1.LogChunk)
-	HandleLogTrailer(machineID string, trailer *agentv1.LogTrailer)
+	HandleLogResult(machineID string, outcome *agentv1.LogResult)
 }
 
 // Server implements the agent.v1.AgentService gRPC service.
@@ -109,7 +110,7 @@ func New(cfg Config) *Server {
 	// Start background worker for async k8s status updates
 	if cfg.MachineClient != nil {
 		s.statusUpdateWg.Add(1)
-		go s.statusUpdateWorker()
+		go s.statusUpdateWorker(s.statusUpdateCh)
 	}
 
 	return s
@@ -118,7 +119,10 @@ func New(cfg Config) *Server {
 // Shutdown gracefully stops the server and waits for pending status updates.
 func (s *Server) Shutdown() {
 	s.shutdownOnce.Do(func() {
+		s.mu.Lock()
 		close(s.statusUpdateCh)
+		s.statusUpdateCh = nil
+		s.mu.Unlock()
 		s.statusUpdateWg.Wait()
 		s.shutdownCancel()
 		s.logger.Info("agent server shutdown complete")
@@ -148,12 +152,12 @@ func (s *Server) getHandler() MessageHandler {
 
 // statusUpdateWorker processes async Machine CRD status updates.
 // This runs in a background goroutine to avoid blocking agent heartbeat processing.
-func (s *Server) statusUpdateWorker() {
+func (s *Server) statusUpdateWorker(updates <-chan statusUpdate) {
 	defer s.statusUpdateWg.Done()
 
 	s.logger.Info("status update worker started")
 
-	for update := range s.statusUpdateCh {
+	for update := range updates {
 		// Use a timeout context for each update
 		ctx, cancel := context.WithTimeout(s.shutdownCtx, 5*time.Second)
 

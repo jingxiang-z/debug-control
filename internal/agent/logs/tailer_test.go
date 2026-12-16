@@ -44,12 +44,12 @@ func TestFileTailer_BasicRead(t *testing.T) {
 	}
 
 	// Create request
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		Follow:    false,
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	// Collect chunks
 	var chunks []*agentv1.LogChunk
@@ -91,12 +91,12 @@ func TestFileTailer_FileNotFound(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
 	tailer := NewFileTailer(logger)
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		Follow:    false,
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: filepath.Join(tmpDir, "nonexistent.log")}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: filepath.Join(tmpDir, "nonexistent.log")}
 
 	chunkSender := func(chunk *agentv1.LogChunk) {
 		t.Error("should not send chunks for non-existent file")
@@ -128,11 +128,11 @@ func TestFileTailer_SizeLimit(t *testing.T) {
 		t.Fatalf("failed to create test file: %v", err)
 	}
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		MaxBytes:  500, // Limit to 500 bytes
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	var chunks []*agentv1.LogChunk
 	chunkSender := func(chunk *agentv1.LogChunk) {
@@ -181,12 +181,12 @@ func TestFileTailer_ContextCancellation(t *testing.T) {
 	// Create cancellable context
 	ctx, cancel := context.WithCancel(context.Background())
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId:          "test-req-1",
 		MaxRateBytesPerSec: 100, // Very slow to allow time for cancellation
 		MaxBytes:           1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	var chunkCount int
 	chunkSender := func(chunk *agentv1.LogChunk) {
@@ -238,13 +238,13 @@ func TestFileTailer_TailLines(t *testing.T) {
 		t.Fatalf("failed to create test file: %v", err)
 	}
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		TailLines: 10, // Only last 10 lines
 		Follow:    false,
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	var chunks []*agentv1.LogChunk
 	chunkSender := func(chunk *agentv1.LogChunk) {
@@ -288,11 +288,11 @@ func TestFileTailer_EmptyFile(t *testing.T) {
 		t.Fatalf("failed to create test file: %v", err)
 	}
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	var chunkCount int
 	chunkSender := func(chunk *agentv1.LogChunk) {
@@ -331,11 +331,11 @@ func TestFileTailer_SequenceNumbers(t *testing.T) {
 		t.Fatalf("failed to create test file: %v", err)
 	}
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	var chunks []*agentv1.LogChunk
 	chunkSender := func(chunk *agentv1.LogChunk) {
@@ -374,13 +374,13 @@ func TestFileTailer_FollowMode(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId:    "follow-req",
 		Follow:       true,
 		MaxBytes:     1024 * 1024,
 		MaxDurationS: 15,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	go func() {
 		time.Sleep(200 * time.Millisecond)
@@ -440,7 +440,7 @@ func TestFileTailer_FollowModeWatcherError(t *testing.T) {
 	defer fileHandle.Close()
 
 	var seq uint64
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId:    "follow-req",
 		Follow:       true,
 		MaxBytes:     1024,
@@ -464,11 +464,11 @@ func TestFileTailer_LongLineError(t *testing.T) {
 		t.Fatalf("failed to create test file: %v", err)
 	}
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "long-line",
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	result, err := tailer.TailFile(context.Background(), req, func(*agentv1.LogChunk) {})
 	if err != nil {
@@ -496,13 +496,13 @@ func TestFileTailer_FollowWithTailLines(t *testing.T) {
 		cancel()
 	}()
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "follow-tail",
 		Follow:    true,
 		TailLines: 2,
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	var received []string
 	chunkSender := func(chunk *agentv1.LogChunk) {
@@ -576,7 +576,7 @@ func TestFileTailer_FollowHandlesWriteEvent(t *testing.T) {
 	}()
 
 	var seq uint64
-	ended := tailer.followFile(ctx, &agentv1.LogReq{RequestId: "follow-event"}, fileHandle, &seq, aglimiter.NewSizeLimiter(0), NewTimeoutWatcher(0), nil, func(*agentv1.LogChunk) {})
+	ended := tailer.followFile(ctx, &agentv1.LogRequest{RequestId: "follow-event"}, fileHandle, &seq, aglimiter.NewSizeLimiter(0), NewTimeoutWatcher(0), nil, func(*agentv1.LogChunk) {})
 	if ended != "canceled" {
 		t.Fatalf("expected canceled ended_reason, got %q", ended)
 	}
@@ -609,7 +609,7 @@ func TestFileTailer_FollowHandlesWatcherError(t *testing.T) {
 	}()
 
 	var seq uint64
-	ended := tailer.followFile(context.Background(), &agentv1.LogReq{RequestId: "follow-error"}, fileHandle, &seq, aglimiter.NewSizeLimiter(0), NewTimeoutWatcher(0), nil, func(*agentv1.LogChunk) {})
+	ended := tailer.followFile(context.Background(), &agentv1.LogRequest{RequestId: "follow-error"}, fileHandle, &seq, aglimiter.NewSizeLimiter(0), NewTimeoutWatcher(0), nil, func(*agentv1.LogChunk) {})
 	if ended != "error" {
 		t.Fatalf("expected error ended_reason, got %q", ended)
 	}
@@ -642,7 +642,7 @@ func TestFileTailer_FollowHandlesRemoval(t *testing.T) {
 	}()
 
 	var seq uint64
-	ended := tailer.followFile(context.Background(), &agentv1.LogReq{RequestId: "follow-remove"}, fileHandle, &seq, aglimiter.NewSizeLimiter(0), NewTimeoutWatcher(0), nil, func(*agentv1.LogChunk) {})
+	ended := tailer.followFile(context.Background(), &agentv1.LogRequest{RequestId: "follow-remove"}, fileHandle, &seq, aglimiter.NewSizeLimiter(0), NewTimeoutWatcher(0), nil, func(*agentv1.LogChunk) {})
 	if ended != "eof" {
 		t.Fatalf("expected eof ended_reason, got %q", ended)
 	}
@@ -664,7 +664,7 @@ func TestFileTailer_StreamFileTimeout(t *testing.T) {
 	defer fileHandle.Close()
 
 	var seq uint64
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "timeout-test",
 		MaxBytes:  1024,
 	}
@@ -689,12 +689,12 @@ func TestFileTailer_TailLinesSizeLimit(t *testing.T) {
 		t.Fatalf("failed to seed file: %v", err)
 	}
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "tail-lines-limit",
 		TailLines: 5,
 		MaxBytes:  4,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	result, err := tailer.TailFile(context.Background(), req, func(*agentv1.LogChunk) {})
 	if err != nil {

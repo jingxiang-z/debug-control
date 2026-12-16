@@ -34,7 +34,7 @@ After editing the [agent protocol](proto/v1/service.proto), run `make proto` wit
 
 The server uses Kubernetes TokenReview, SubjectAccessReview and the [Machine CRD](charts/sreplane/crds/machines.generated.yaml). See the [server Helm chart](charts/sreplane/README.md) for installation, RBAC and CRD generation.
 
-The Helm chart applies the [PostgreSQL audit migrations](charts/sreplane/files/migrations) automatically. When running the server directly with auditing enabled, apply them in numeric order first. Audit storage is enabled by default and can be disabled for local development with `-audit-dsn=""`.
+The Helm chart applies the [PostgreSQL audit migrations](charts/sreplane/files/migrations) automatically. When running the server directly with auditing enabled, apply them in numeric order first. Audit storage is enabled by default and can be disabled for local development with `-audit-dsn=""`. With auditing enabled, commands and log requests return HTTP 503 if PostgreSQL cannot store the dispatch metadata.
 
 **Development only** — HTTP and gRPC are plaintext. The REST API requires a Kubernetes bearer token. The agent stream does not yet authenticate machine identity. Keep the deployment isolated and use loopback for local access.
 
@@ -109,7 +109,7 @@ configuration.
 - `SRECTL_API_URL` (`--api-url`, default `http://127.0.0.1:8080`) selects the API origin for all commands. Remove `SRECTL_SERVER` and `--server` from older scripts.
 - `srectl` reads `SRECTL_TOKEN`, `SRECTL_KUBECONFIG`, `SRECTL_TIMEOUT`, `SRECTL_CONNECT_TIMEOUT` and `SRECTL_OUTPUT`.
 - `sreplane` uses the `sreplane.io/v1` Kubernetes API group. Its default PostgreSQL database is `sreplane`. Set `-audit-dsn` to select a database.
-- `sred` stores its local audit queue at `/var/lib/sred/audit.queue`.
+- `sred` sends a heartbeat every 30 seconds. The backend closes a session after 90 seconds without a heartbeat. Session loss cancels active work. The agent reconnects and retries [unconfirmed audit results](docs/design/v1/audit.md#delivery-guarantees) from `/var/lib/sred/audit.queue`. It never replays commands.
 
 ## License
 

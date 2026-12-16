@@ -143,8 +143,8 @@ func TestBidirectionalMessaging(t *testing.T) {
 
 	// Test sending a message to the agent (control plane -> agent)
 	execReq := &agentv1.LinkMsg{
-		Kind: &agentv1.LinkMsg_ExecReq{
-			ExecReq: &agentv1.ExecReq{
+		Kind: &agentv1.LinkMsg_ExecRequest{
+			ExecRequest: &agentv1.ExecRequest{
 				RequestId: "req-123",
 				MachineId: machineID,
 				Command:   "ps",
@@ -160,10 +160,10 @@ func TestBidirectionalMessaging(t *testing.T) {
 	// Verify the message was sent to the stream
 	select {
 	case msg := <-stream.sendCh:
-		if msg.GetExecReq() == nil {
-			t.Error("expected ExecReq message")
-		} else if msg.GetExecReq().GetRequestId() != "req-123" {
-			t.Errorf("expected request_id 'req-123', got %q", msg.GetExecReq().GetRequestId())
+		if msg.GetExecRequest() == nil {
+			t.Error("expected ExecRequest message")
+		} else if msg.GetExecRequest().GetRequestId() != "req-123" {
+			t.Errorf("expected request_id 'req-123', got %q", msg.GetExecRequest().GetRequestId())
 		}
 	case <-time.After(1 * time.Second):
 		t.Fatal("timeout waiting for message to be sent")
@@ -212,8 +212,8 @@ func TestSendToDisconnectedAgent(t *testing.T) {
 	srv := New(Config{})
 
 	msg := &agentv1.LinkMsg{
-		Kind: &agentv1.LinkMsg_ExecReq{
-			ExecReq: &agentv1.ExecReq{
+		Kind: &agentv1.LinkMsg_ExecRequest{
+			ExecRequest: &agentv1.ExecRequest{
 				RequestId: "test-1",
 				MachineId: "nonexistent",
 				Command:   "echo",
@@ -272,8 +272,8 @@ func TestAgentReconnection(t *testing.T) {
 
 	// Send message - should go to new stream
 	execReq := &agentv1.LinkMsg{
-		Kind: &agentv1.LinkMsg_ExecReq{
-			ExecReq: &agentv1.ExecReq{
+		Kind: &agentv1.LinkMsg_ExecRequest{
+			ExecRequest: &agentv1.ExecRequest{
 				RequestId: "test-99",
 				MachineId: machineID,
 				Command:   "echo",
@@ -287,7 +287,7 @@ func TestAgentReconnection(t *testing.T) {
 	// Verify message goes to stream2, not stream1
 	select {
 	case msg := <-stream2.sendCh:
-		if msg.GetExecReq() == nil || msg.GetExecReq().GetRequestId() != "test-99" {
+		if msg.GetExecRequest() == nil || msg.GetExecRequest().GetRequestId() != "test-99" {
 			t.Error("expected exec request with id 'test-99' on stream2")
 		}
 	case <-time.After(1 * time.Second):
@@ -339,8 +339,8 @@ func TestConcurrentSendReceive(t *testing.T) {
 		defer wg.Done()
 		for i := 0; i < numMessages; i++ {
 			msg := &agentv1.LinkMsg{
-				Kind: &agentv1.LinkMsg_ExecReq{
-					ExecReq: &agentv1.ExecReq{
+				Kind: &agentv1.LinkMsg_ExecRequest{
+					ExecRequest: &agentv1.ExecRequest{
 						RequestId: fmt.Sprintf("req-%d", i),
 						MachineId: machineID,
 						Command:   "echo",
@@ -518,8 +518,8 @@ func TestSendToAgentNonBlocking(t *testing.T) {
 
 	t.Run("agent not connected", func(t *testing.T) {
 		msg := &agentv1.LinkMsg{
-			Kind: &agentv1.LinkMsg_ExecReq{
-				ExecReq: &agentv1.ExecReq{
+			Kind: &agentv1.LinkMsg_ExecRequest{
+				ExecRequest: &agentv1.ExecRequest{
 					RequestId: "test-1",
 					MachineId: machineID,
 					Command:   "echo",
@@ -549,8 +549,8 @@ func TestSendToAgentNonBlocking(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 
 		msg := &agentv1.LinkMsg{
-			Kind: &agentv1.LinkMsg_ExecReq{
-				ExecReq: &agentv1.ExecReq{
+			Kind: &agentv1.LinkMsg_ExecRequest{
+				ExecRequest: &agentv1.ExecRequest{
 					RequestId: "test-2",
 					MachineId: machineID,
 					Command:   "ps",
@@ -566,8 +566,8 @@ func TestSendToAgentNonBlocking(t *testing.T) {
 		// Verify message was received
 		select {
 		case received := <-stream.sendCh:
-			if received.GetExecReq() == nil {
-				t.Error("expected ExecReq")
+			if received.GetExecRequest() == nil {
+				t.Error("expected ExecRequest")
 			}
 		case <-time.After(500 * time.Millisecond):
 			t.Error("timeout waiting for message")
@@ -593,8 +593,8 @@ func TestSendToAgentNonBlocking(t *testing.T) {
 		// Send some messages
 		for i := 0; i < 10; i++ {
 			msg := &agentv1.LinkMsg{
-				Kind: &agentv1.LinkMsg_ExecReq{
-					ExecReq: &agentv1.ExecReq{
+				Kind: &agentv1.LinkMsg_ExecRequest{
+					ExecRequest: &agentv1.ExecRequest{
 						RequestId: fmt.Sprintf("req-%d", i),
 						MachineId: "b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7",
 						Command:   "echo",
@@ -613,8 +613,8 @@ func TestSendToAgentNonBlocking(t *testing.T) {
 
 		// Send after disconnect should return false
 		msg := &agentv1.LinkMsg{
-			Kind: &agentv1.LinkMsg_ExecReq{
-				ExecReq: &agentv1.ExecReq{
+			Kind: &agentv1.LinkMsg_ExecRequest{
+				ExecRequest: &agentv1.ExecRequest{
 					RequestId: "after-close",
 					MachineId: "b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7",
 					Command:   "echo",
@@ -687,10 +687,10 @@ func TestMessageHandlers(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	})
 
-	t.Run("handleExecTrailer", func(t *testing.T) {
-		trailerMsg := &agentv1.LinkMsg{
-			Kind: &agentv1.LinkMsg_ExecTrailer{
-				ExecTrailer: &agentv1.ExecTrailer{
+	t.Run("handleExecResult", func(t *testing.T) {
+		outcomeMsg := &agentv1.LinkMsg{
+			Kind: &agentv1.LinkMsg_ExecResult{
+				ExecResult: &agentv1.ExecResult{
 					RequestId:       "req-exec-1",
 					ExitCode:        0,
 					Note:            "completed",
@@ -702,7 +702,7 @@ func TestMessageHandlers(t *testing.T) {
 				},
 			},
 		}
-		stream.recvCh <- trailerMsg
+		stream.recvCh <- outcomeMsg
 		time.Sleep(50 * time.Millisecond)
 	})
 
@@ -720,10 +720,10 @@ func TestMessageHandlers(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	})
 
-	t.Run("handleLogTrailer", func(t *testing.T) {
-		logTrailerMsg := &agentv1.LinkMsg{
-			Kind: &agentv1.LinkMsg_LogTrailer{
-				LogTrailer: &agentv1.LogTrailer{
+	t.Run("handleLogResult", func(t *testing.T) {
+		logOutcomeMsg := &agentv1.LinkMsg{
+			Kind: &agentv1.LinkMsg_LogResult{
+				LogResult: &agentv1.LogResult{
 					RequestId:   "req-log-1",
 					BytesSent:   2048,
 					Truncated:   false,
@@ -731,7 +731,7 @@ func TestMessageHandlers(t *testing.T) {
 				},
 			},
 		}
-		stream.recvCh <- logTrailerMsg
+		stream.recvCh <- logOutcomeMsg
 		time.Sleep(50 * time.Millisecond)
 	})
 

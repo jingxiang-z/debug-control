@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 
-	"github.com/jingxiang-z/sreplane/internal/agent/audit"
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -28,50 +27,12 @@ func (c *Client) runSendLoop(ctx context.Context, errCh chan error) {
 			if err := c.stream.Send(msg); err != nil {
 				c.logger.Error("failed to send message", "err", err)
 
-				// If this is an audit trailer (ExecTrailer or LogTrailer), buffer it
-				if c.isAuditTrailer(msg) {
-					c.logger.Warn("buffering audit trailer due to send failure")
-					if bufferErr := c.bufferAuditTrailer(msg); bufferErr != nil {
-						c.logger.Error("failed to buffer audit trailer", "err", bufferErr)
-					}
-				}
-
 				// Terminate the send loop on any send error
 				errCh <- err
 				return
 			}
 		}
 	}
-}
-
-// isAuditTrailer checks if a message is an audit trailer that should be buffered.
-func (c *Client) isAuditTrailer(msg *agentv1.LinkMsg) bool {
-	return msg.GetExecTrailer() != nil || msg.GetLogTrailer() != nil
-}
-
-// bufferAuditTrailer adds an audit trailer to the queue for later retry.
-func (c *Client) bufferAuditTrailer(msg *agentv1.LinkMsg) error {
-	var record *audit.Record
-
-	if execTrailer := msg.GetExecTrailer(); execTrailer != nil {
-		record = &audit.Record{
-			ID:          execTrailer.GetRequestId(),
-			Type:        audit.RecordTypeExec,
-			ExecTrailer: execTrailer,
-		}
-	} else if logTrailer := msg.GetLogTrailer(); logTrailer != nil {
-		record = &audit.Record{
-			ID:         logTrailer.GetRequestId(),
-			Type:       audit.RecordTypeLog,
-			LogTrailer: logTrailer,
-		}
-	}
-
-	if record == nil {
-		return nil
-	}
-
-	return c.auditQueue.Enqueue(record)
 }
 
 // runReceiveLoop receives messages from the control plane and routes them to handlers.
@@ -108,15 +69,23 @@ func (c *Client) runReceiveLoop(ctx context.Context, errCh chan error) {
 
 // handleIncomingMessage processes messages received from the control plane.
 func (c *Client) handleIncomingMessage(ctx context.Context, msg *agentv1.LinkMsg) error {
+	if req := msg.GetExecRequest(); req != nil && req.MachineId != c.config.MachineID {
+		return c.rejectTarget(ctx, req.RequestId)
+	}
+	if req := msg.GetLogRequest(); req != nil && req.MachineId != c.config.MachineID {
+		return c.rejectTarget(ctx, req.RequestId)
+	}
 	switch {
-	case msg.GetExecReq() != nil:
-		return c.execHandler.HandleExecReq(ctx, msg.GetExecReq())
+	case msg.GetExecRequest() != nil:
+		return c.ops.HandleExecRequest(ctx, msg.GetExecRequest())
 
-	case msg.GetLogReq() != nil:
-		return c.logHandler.HandleLogReq(ctx, msg.GetLogReq())
+	case msg.GetLogRequest() != nil:
+		return c.ops.HandleLogRequest(ctx, msg.GetLogRequest())
 
-	case msg.GetCancelReq() != nil:
-		return c.cancelHandler.HandleCancelReq(msg.GetCancelReq())
+	case msg.GetCancelRequest() != nil:
+		return c.ops.Cancel(msg.GetCancelRequest().GetRequestId())
+	case msg.GetAuditAck() != nil:
+		return c.auditQueue.Acknowledge(msg.GetAuditAck().GetAuditId())
 
 	default:
 		c.logger.Warn("received unhandled message type")
@@ -125,11 +94,15 @@ func (c *Client) handleIncomingMessage(ctx context.Context, msg *agentv1.LinkMsg
 }
 
 // sendMessage queues a message to be sent to the control plane.
-func (c *Client) sendMessage(msg *agentv1.LinkMsg) error {
+func (c *Client) sendMessage(ctx context.Context, msg *agentv1.LinkMsg) error {
 	select {
 	case c.sendCh <- msg:
 		return nil
-	case <-c.ctx.Done():
-		return c.ctx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
 	}
+}
+
+func (c *Client) rejectTarget(ctx context.Context, id string) error {
+	return c.sendMessage(ctx, &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_Ack{Ack: &agentv1.Ack{RequestId: id, Reason: "MACHINE_ID_MISMATCH"}}})
 }

@@ -18,7 +18,7 @@ func TestExecutor_SuccessfulExecution(t *testing.T) {
 	executor := New(logger)
 
 	// Execute echo command
-	req := &agentv1.ExecReq{
+	req := &agentv1.ExecRequest{
 		RequestId:      "test-req-1",
 		Command:        "echo",
 		Args:           []string{"hello", "world"},
@@ -67,7 +67,7 @@ func TestExecutor_Timeout(t *testing.T) {
 	executor := New(logger)
 
 	// Execute sleep that exceeds timeout
-	req := &agentv1.ExecReq{
+	req := &agentv1.ExecRequest{
 		RequestId:      "test-req-3",
 		Command:        "sleep",
 		Args:           []string{"10"}, // Sleep for 10 seconds
@@ -106,7 +106,7 @@ func TestExecutor_OutputTruncation(t *testing.T) {
 
 	// Execute command that produces lots of output
 	// Use 'yes' which repeats 'y' indefinitely
-	req := &agentv1.ExecReq{
+	req := &agentv1.ExecRequest{
 		RequestId:      "test-req-4",
 		Command:        "yes",
 		Args:           []string{},
@@ -145,7 +145,7 @@ func TestExecutor_Cancellation(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	executor := New(logger)
 
-	req := &agentv1.ExecReq{
+	req := &agentv1.ExecRequest{
 		RequestId:      "test-req-5",
 		Command:        "sleep",
 		Args:           []string{"30"},
@@ -189,7 +189,7 @@ func TestExecutor_ExitCode(t *testing.T) {
 	executor := New(logger)
 
 	// Execute command that exits with code 42
-	req := &agentv1.ExecReq{
+	req := &agentv1.ExecRequest{
 		RequestId:      "test-req-6",
 		Command:        "sh",
 		Args:           []string{"-c", "exit 42"},
@@ -220,7 +220,7 @@ func TestExecutor_SHA256Checksum(t *testing.T) {
 	executor := New(logger)
 
 	// Execute echo with known output
-	req := &agentv1.ExecReq{
+	req := &agentv1.ExecRequest{
 		RequestId:      "test-req-7",
 		Command:        "echo",
 		Args:           []string{"-n", "test checksum"}, // -n prevents extra newline
@@ -257,7 +257,7 @@ func TestExecutor_StderrCapture(t *testing.T) {
 	executor := New(logger)
 
 	// Execute command that writes to stderr
-	req := &agentv1.ExecReq{
+	req := &agentv1.ExecRequest{
 		RequestId:      "test-req-9",
 		Command:        "sh",
 		Args:           []string{"-c", "echo error >&2"},
@@ -299,7 +299,7 @@ func TestExecutor_GracefulCancellation(t *testing.T) {
 
 	// Use a script that handles SIGTERM gracefully
 	// Sleep command will exit immediately on SIGTERM
-	req := &agentv1.ExecReq{
+	req := &agentv1.ExecRequest{
 		RequestId:      "test-graceful-cancel",
 		Command:        "sleep",
 		Args:           []string{"60"},
@@ -353,7 +353,7 @@ func TestExecutor_ForcedCancellation(t *testing.T) {
 
 	// Use a script that ignores SIGTERM
 	// trap '' TERM makes the shell ignore SIGTERM
-	req := &agentv1.ExecReq{
+	req := &agentv1.ExecRequest{
 		RequestId:      "test-forced-cancel",
 		Command:        "sh",
 		Args:           []string{"-c", "trap '' TERM; sleep 60"},
@@ -403,7 +403,7 @@ func TestExecutor_ImmediateCancellation(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	executor := New(logger)
 
-	req := &agentv1.ExecReq{
+	req := &agentv1.ExecRequest{
 		RequestId:      "test-immediate-cancel",
 		Command:        "sleep",
 		Args:           []string{"60"},

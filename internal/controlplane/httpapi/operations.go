@@ -197,6 +197,8 @@ func (s server) stream(c *gin.Context, h *dispatcher.StreamHandle, err error) {
 			fail(c, 404, "not_found", "agent not connected")
 		case errors.Is(err, dispatcher.ErrAlreadyActive):
 			fail(c, 409, "already_exists", "operation ID already active")
+		case errors.Is(err, dispatcher.ErrAuditUnavailable):
+			fail(c, 503, "unavailable", "audit storage unavailable")
 		case errors.Is(err, dispatcher.ErrInvalidOperation):
 			fail(c, 400, "invalid_argument", "invalid operation")
 		default:

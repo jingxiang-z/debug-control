@@ -3,7 +3,6 @@ package audit
 import (
 	"context"
 	"fmt"
-	"math"
 	"math/rand"
 	"time"
 
@@ -14,12 +13,9 @@ const (
 	// Retry timing configuration
 	initialRetryDelay = 1 * time.Second
 	maxRetryDelay     = 5 * time.Minute
-	retryMultiplier   = 2.0
-	jitterFactor      = 0.1
-	maxRetryAttempts  = 10
 
 	// Batch configuration
-	uploadInterval = 30 * time.Second
+	uploadInterval = time.Second
 	batchSize      = 10
 )
 
@@ -32,7 +28,6 @@ type Uploader struct {
 		Info(msg string, args ...any)
 		Debug(msg string, args ...any)
 	}
-	rateLimits map[string]time.Time // Track per-record retry delays
 }
 
 // UploaderConfig holds configuration for the uploader.
@@ -56,10 +51,9 @@ func NewUploader(config UploaderConfig) (*Uploader, error) {
 	}
 
 	return &Uploader{
-		queue:      config.Queue,
-		sendFunc:   config.SendFunc,
-		logger:     config.Logger,
-		rateLimits: make(map[string]time.Time),
+		queue:    config.Queue,
+		sendFunc: config.SendFunc,
+		logger:   config.Logger,
 	}, nil
 }
 
@@ -88,150 +82,49 @@ func (u *Uploader) Start(ctx context.Context) error {
 	}
 }
 
-// uploadBatch attempts to send a batch of queued audit records.
+// A successful send can still be lost before commit. Only AuditAck retires a record.
 func (u *Uploader) uploadBatch() {
-	// Peek at records without removing them yet
-	records := u.queue.Peek(batchSize)
-	if len(records) == 0 {
-		return
-	}
-
-	if u.logger != nil {
-		u.logger.Debug("attempting to upload audit records", "count", len(records))
-	}
-
-	successCount := 0
-	retryCount := 0
-	dropCount := 0
-
-	for _, record := range records {
-		// Check if this record should be rate-limited
-		if !u.shouldRetry(record) {
-			retryCount++
-			continue
-		}
-
-		// Check if we've exceeded max attempts
-		if record.Attempts >= maxRetryAttempts {
-			if u.logger != nil {
-				u.logger.Warn("dropping audit record after max attempts",
-					"record_id", record.ID,
-					"attempts", record.Attempts,
-					"type", record.Type,
-				)
+	sent := 0
+	for _, r := range u.queue.Peek(u.queue.Size()) {
+		if r.LastAttempt != 0 {
+			delay := min(initialRetryDelay<<min(max(r.Attempts-1, 0), 9), maxRetryDelay)
+			delay -= time.Duration(rand.Int63n(int64(delay / 10)))
+			if time.Since(time.UnixMilli(r.LastAttempt)) < delay {
+				continue
 			}
-			u.removeRecord(record)
-			dropCount++
-			continue
 		}
-
-		// Try to send the record
-		msg := u.recordToMessage(record)
+		msg := recordToMessage(r)
 		if msg == nil {
-			if u.logger != nil {
-				u.logger.Warn("invalid audit record, dropping", "record_id", record.ID)
-			}
-			u.removeRecord(record)
-			dropCount++
 			continue
 		}
-
-		if err := u.sendFunc(msg); err != nil {
-			// Send failed, update retry metadata
+		err := u.sendFunc(msg)
+		if saveErr := u.queue.markAttempt(r); saveErr != nil && u.logger != nil {
+			u.logger.Warn("saving audit retry", "err", saveErr)
+		}
+		if err != nil {
 			if u.logger != nil {
-				u.logger.Debug("failed to send audit record",
-					"record_id", record.ID,
-					"attempts", record.Attempts+1,
-					"err", err,
-				)
+				u.logger.Warn("sending audit retry", "err", err)
 			}
-
-			// Calculate next retry time with exponential backoff
-			delay := u.calculateBackoff(record.Attempts)
-			u.rateLimits[record.ID] = time.Now().Add(delay)
-
-			if err := u.queue.finishUpload(record, true); err != nil && u.logger != nil {
-				u.logger.Warn("failed to persist audit retry", "record_id", record.ID, "err", err)
-			}
-			retryCount++
-		} else {
-			u.removeRecord(record)
-			successCount++
-
-			if u.logger != nil {
-				u.logger.Debug("successfully sent audit record", "record_id", record.ID)
-			}
+			return
+		}
+		sent++
+		if sent >= batchSize {
+			return
 		}
 	}
-
-	if u.logger != nil && (successCount > 0 || retryCount > 0 || dropCount > 0) {
-		u.logger.Info("audit upload batch complete",
-			"success", successCount,
-			"retry", retryCount,
-			"dropped", dropCount,
-			"queue_size", u.queue.Size(),
-		)
-	}
 }
 
-func (u *Uploader) removeRecord(record *Record) {
-	delete(u.rateLimits, record.ID)
-	if err := u.queue.finishUpload(record, false); err != nil && u.logger != nil {
-		u.logger.Warn("failed to persist audit removal", "record_id", record.ID, "err", err)
-	}
-}
-
-// shouldRetry checks if a record should be retried now based on rate limiting.
-func (u *Uploader) shouldRetry(record *Record) bool {
-	if retryAt, exists := u.rateLimits[record.ID]; exists {
-		return time.Now().After(retryAt)
-	}
-	return true
-}
-
-// calculateBackoff returns the delay before next retry using exponential backoff with jitter.
-func (u *Uploader) calculateBackoff(attempts int) time.Duration {
-	// Calculate base delay: initialDelay * multiplier^attempts
-	baseDelay := float64(initialRetryDelay) * math.Pow(retryMultiplier, float64(attempts))
-
-	// Cap at max delay
-	if baseDelay > float64(maxRetryDelay) {
-		baseDelay = float64(maxRetryDelay)
-	}
-
-	// Add jitter (-10% to +10%)
-	jitter := (rand.Float64()*2 - 1) * jitterFactor * baseDelay
-	delay := time.Duration(baseDelay + jitter)
-
-	return delay
-}
-
-// recordToMessage converts an audit record to a LinkMsg for transmission.
-func (u *Uploader) recordToMessage(record *Record) *agentv1.LinkMsg {
-	if record == nil {
+func recordToMessage(r *Record) *agentv1.LinkMsg {
+	replay := &agentv1.AuditReplay{}
+	switch {
+	case r.ID == "":
 		return nil
-	}
-
-	switch record.Type {
-	case RecordTypeExec:
-		if record.ExecTrailer == nil {
-			return nil
-		}
-		return &agentv1.LinkMsg{
-			Kind: &agentv1.LinkMsg_ExecTrailer{
-				ExecTrailer: record.ExecTrailer,
-			},
-		}
-	case RecordTypeLog:
-		if record.LogTrailer == nil {
-			return nil
-		}
-		return &agentv1.LinkMsg{
-			Kind: &agentv1.LinkMsg_LogTrailer{
-				LogTrailer: record.LogTrailer,
-			},
-		}
+	case r.Type == RecordTypeExec && r.ExecResult.GetAuditId() == r.ID:
+		replay.Result = &agentv1.AuditReplay_ExecResult{ExecResult: r.ExecResult}
+	case r.Type == RecordTypeLog && r.LogResult.GetAuditId() == r.ID:
+		replay.Result = &agentv1.AuditReplay_LogResult{LogResult: r.LogResult}
 	default:
 		return nil
 	}
+	return &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_AuditReplay{AuditReplay: replay}}
 }

@@ -6,7 +6,7 @@ ExecCommand and GetLogs each join a customer HTTP stream to an operation on a sh
 
 1. The Gin handler authenticates the caller, binds inputs and checks the [operation permission](access-control.md#permissions). Apply the [server limits](api.md#requests-and-responses) before dispatch.
 2. Pass application values and the request context to the dispatcher. Assign an ID if omitted and reject duplicate active IDs. Record the actor, machine, operation, owning session and audit metadata.
-3. Translate the request to an agent protobuf message and enqueue it on the owning session. Return HTTP errors if dispatch fails. After dispatch, commit HTTP 200 and send `started`. This confirms dispatch only.
+3. When auditing is enabled, persist the verified metadata and a new dispatch UUID before sending the [agent request](../../../proto/v1/service.proto). Return HTTP 503 if this write fails. Return HTTP errors if dispatch fails. After dispatch, commit HTTP 200 and send `started`. This confirms dispatch only.
 4. The agent checks the target, ID, parameters and limits. It rejects active duplicates across both kinds of work. Register a cancellable task before acknowledging it, then run it asynchronously.
 
 ## Message flow
@@ -16,12 +16,12 @@ ExecCommand and GetLogs each join a customer HTTP stream to an operation on a sh
 | Backend → agent | `ExecRequest`, `LogRequest` | Start a bounded operation |
 | Agent → backend | `Ack`, `CtrlError` | Accept, reject or report a control error |
 | Agent → backend | `ExecChunk`, `LogChunk` | Ordered output for a request |
-| Backend → agent | `CancelReq` | Stop the identified operation |
+| Backend → agent | `CancelRequest` | Stop the identified operation |
 | Agent → backend | `ExecResult`, `LogResult` | Terminal outcome and accounting |
+| Agent → backend | `AuditReplay` | Retry a queued outcome independently of live operations |
+| Backend → agent | `AuditAck` | Confirm a committed audit UUID |
 
 The gRPC session carries concurrent operations. Each result ends only the operation with the matching `request_id`. The session stays open for other operations and heartbeats. A negative acknowledgment rejects a request before execution. An accepted request produces zero or more chunks and exactly one result while connected, even when it produces no output.
-
-These are target protobuf message names. Preserve existing field numbers and wire types when renaming messages in the [agent protocol](../../../proto/v1/service.proto).
 
 Route responses only to the matching session, request ID and operation. Use a bounded queue per request. Fail a stalled stream explicitly so a slow reader cannot block other requests or heartbeats. The Gin handler writes [named SSE events](api.md#streaming) with `c.SSEvent` and flushes each one. Translate a final outcome to `completed` and a rejection, control failure or operation failure to `error`. Emit at most one terminal event. An interruption without a result must never be reported as success.
 

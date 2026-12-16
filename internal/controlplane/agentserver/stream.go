@@ -29,7 +29,7 @@ func (s *Server) Stream(stream agentv1.AgentService_StreamServer) error {
 		return err
 	}
 
-	s.logger.Info("agent authenticated",
+	s.logger.Info("agent identified",
 		"peer", peerAddr,
 		"machine_id", machineID,
 	)
@@ -48,29 +48,13 @@ func (s *Server) Stream(stream agentv1.AgentService_StreamServer) error {
 	// This ensures the agent is in the registry before any messages arrive
 	s.preRegisterConnection(machineID, peerAddr, sendCh, ctx, cancel)
 
-	// Make sure a Machine CR exists for this agent and mark it Pending until heartbeats arrive.
-	s.queueStatusUpdate(machineID, newPendingMachineStatus())
-
 	// Start goroutines for bidirectional communication
 	go s.runReceiveLoop(stream, machineID, peerAddr, sendCh, errCh)
 	go s.runSendLoop(stream, machineID, peerAddr, sendCh, ctx, errCh)
 
-	// Wait for either goroutine to fail or context cancellation
-	var streamErr error
-	select {
-	case streamErr = <-errCh:
-		// One of the goroutines failed
-	case <-ctx.Done():
-		streamErr = ctx.Err()
-	}
-
-	// Cleanup: cancel context and unregister agent
+	streamErr := s.waitForSession(ctx, machineID, sendCh, errCh, 90*time.Second)
 	cancel()
-	// Only unregister if this stream still owns the connection
-	lastStatus, lastHeartbeat, wasOwner := s.unregisterIfOwner(machineID, sendCh)
-	if wasOwner {
-		s.queueStatusUpdate(machineID, newOfflineMachineStatus(lastStatus, lastHeartbeat))
-	}
+	s.unregisterIfOwner(machineID, sendCh)
 
 	s.logger.Info("agent stream closed", "peer", peerAddr, "machine", machineID, "err", streamErr)
 
@@ -181,4 +165,32 @@ func newOfflineMachineStatus(lastStatus *agentv1.Status, lastHeartbeat time.Time
 	}
 
 	return machineStatus(lastStatus, "Offline", lastHeartbeat)
+}
+
+// Check the last heartbeat on expiry so busy operation streams cannot hide a stale agent.
+func (s *Server) waitForSession(ctx context.Context, machine string, ch chan *agentv1.LinkMsg, errs <-chan error, timeout time.Duration) error {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		select {
+		case err := <-errs:
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			s.mu.RLock()
+			conn := s.agents[machine]
+			if conn == nil || conn.sendCh != ch {
+				s.mu.RUnlock()
+				return context.Canceled
+			}
+			last := conn.lastStatusAt
+			s.mu.RUnlock()
+			remaining := timeout - time.Since(last)
+			if remaining <= 0 {
+				return status.Error(codes.DeadlineExceeded, "agent heartbeat expired")
+			}
+			timer.Reset(remaining)
+		}
+	}
 }

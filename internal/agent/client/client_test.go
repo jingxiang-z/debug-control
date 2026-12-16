@@ -90,21 +90,13 @@ func TestNew(t *testing.T) {
 				if client.sendCh == nil {
 					t.Error("sendCh not initialized")
 				}
-				if client.execHandler == nil {
-					t.Error("execHandler not initialized")
-				}
-				if client.logHandler == nil {
-					t.Error("logHandler not initialized")
-				}
-				if client.cancelHandler == nil {
-					t.Error("cancelHandler not initialized")
+				if client.ops == nil {
+					t.Fatal("operations missing")
 				}
 				if client.auditQueue == nil {
 					t.Error("auditQueue not initialized")
 				}
-				if client.auditUploader == nil {
-					t.Error("auditUploader not initialized")
-				}
+
 			}
 		})
 	}
@@ -362,69 +354,6 @@ func (m *mockStream) Context() context.Context     { return context.Background()
 func (m *mockStream) SendMsg(interface{}) error    { return nil }
 func (m *mockStream) RecvMsg(interface{}) error    { return nil }
 
-func TestClientIsAuditTrailer(t *testing.T) {
-	c := &Client{}
-	if !c.isAuditTrailer(&agentv1.LinkMsg{Kind: &agentv1.LinkMsg_ExecTrailer{ExecTrailer: &agentv1.ExecTrailer{}}}) {
-		t.Fatal("expected exec trailer to be detected as audit trailer")
-	}
-	if !c.isAuditTrailer(&agentv1.LinkMsg{Kind: &agentv1.LinkMsg_LogTrailer{LogTrailer: &agentv1.LogTrailer{}}}) {
-		t.Fatal("expected log trailer to be detected as audit trailer")
-	}
-	if c.isAuditTrailer(&agentv1.LinkMsg{Kind: &agentv1.LinkMsg_Status{Status: &agentv1.Status{}}}) {
-		t.Fatal("expected status message not to be treated as audit trailer")
-	}
-}
-
-func TestClientBufferAuditTrailer(t *testing.T) {
-	client := newRuntimeTestClient(t, 0)
-
-	err := client.bufferAuditTrailer(&agentv1.LinkMsg{
-		Kind: &agentv1.LinkMsg_ExecTrailer{
-			ExecTrailer: &agentv1.ExecTrailer{RequestId: "exec-1"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("bufferAuditTrailer exec failed: %v", err)
-	}
-
-	err = client.bufferAuditTrailer(&agentv1.LinkMsg{
-		Kind: &agentv1.LinkMsg_LogTrailer{
-			LogTrailer: &agentv1.LogTrailer{RequestId: "log-1"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("bufferAuditTrailer log failed: %v", err)
-	}
-
-	if size := client.auditQueue.Size(); size != 2 {
-		t.Fatalf("expected queue size 2, got %d", size)
-	}
-
-	if err := client.bufferAuditTrailer(&agentv1.LinkMsg{}); err != nil {
-		t.Fatalf("expected non-audit message to be ignored without error: %v", err)
-	}
-}
-
-func TestClientSendMessageDirect(t *testing.T) {
-	client := newRuntimeTestClient(t, 0)
-	stream := &mockStream{}
-	client.stream = stream
-
-	msg := &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_Status{Status: &agentv1.Status{}}}
-	if err := client.sendMessageDirect(msg); err != nil {
-		t.Fatalf("sendMessageDirect failed: %v", err)
-	}
-
-	if len(stream.sent) != 1 {
-		t.Fatalf("expected 1 message on stream, got %d", len(stream.sent))
-	}
-
-	client.stream = nil
-	if err := client.sendMessageDirect(msg); err == nil {
-		t.Fatal("expected error when stream is nil")
-	}
-}
-
 func TestClientSendMessage(t *testing.T) {
 	client := newRuntimeTestClient(t, 0)
 
@@ -434,7 +363,7 @@ func TestClientSendMessage(t *testing.T) {
 	}()
 
 	msg := &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_Status{Status: &agentv1.Status{}}}
-	if err := client.sendMessage(msg); err != nil {
+	if err := client.sendMessage(client.ctx, msg); err != nil {
 		t.Fatalf("sendMessage failed: %v", err)
 	}
 
@@ -454,7 +383,7 @@ func TestClientSendMessageContextCanceled(t *testing.T) {
 
 	client.cancel()
 
-	if err := client.sendMessage(&agentv1.LinkMsg{Kind: &agentv1.LinkMsg_Status{Status: &agentv1.Status{}}}); err == nil {
+	if err := client.sendMessage(client.ctx, &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_Status{Status: &agentv1.Status{}}}); err == nil {
 		t.Fatal("expected error when context is canceled and channel blocked")
 	}
 }
@@ -464,7 +393,7 @@ func TestClientSendHeartbeatReportsState(t *testing.T) {
 	if err := client.auditQueue.Enqueue(&audit.Record{
 		ID:   "hb",
 		Type: audit.RecordTypeExec,
-		ExecTrailer: &agentv1.ExecTrailer{
+		ExecResult: &agentv1.ExecResult{
 			RequestId: "hb",
 		},
 	}); err != nil {
@@ -480,7 +409,7 @@ func TestClientSendHeartbeatReportsState(t *testing.T) {
 		msgCh <- <-client.sendCh
 	}()
 
-	if err := client.sendHeartbeat(); err != nil {
+	if err := client.sendHeartbeat(client.ctx); err != nil {
 		t.Fatalf("sendHeartbeat failed: %v", err)
 	}
 
@@ -500,7 +429,7 @@ func TestClientSendHeartbeatReportsState(t *testing.T) {
 	go func() {
 		msgCh <- <-client.sendCh
 	}()
-	if err := client.sendHeartbeat(); err != nil {
+	if err := client.sendHeartbeat(client.ctx); err != nil {
 		t.Fatalf("sendHeartbeat degraded failed: %v", err)
 	}
 	status = (<-msgCh).GetStatus()
@@ -515,7 +444,7 @@ func TestClientSendHeartbeatReportsState(t *testing.T) {
 	go func() {
 		msgCh <- <-client.sendCh
 	}()
-	if err := client.sendHeartbeat(); err != nil {
+	if err := client.sendHeartbeat(client.ctx); err != nil {
 		t.Fatalf("sendHeartbeat unhealthy failed: %v", err)
 	}
 	status = (<-msgCh).GetStatus()
@@ -533,7 +462,7 @@ func TestClientGetAuditQueueDepth(t *testing.T) {
 	if err := client.auditQueue.Enqueue(&audit.Record{
 		ID:   "depth-test",
 		Type: audit.RecordTypeLog,
-		LogTrailer: &agentv1.LogTrailer{
+		LogResult: &agentv1.LogResult{
 			RequestId: "depth-test",
 		},
 	}); err != nil {
@@ -545,7 +474,7 @@ func TestClientGetAuditQueueDepth(t *testing.T) {
 	}
 }
 
-func TestClientRunSendLoopBuffersAuditOnError(t *testing.T) {
+func TestClientRunSendLoopRetainsAuditOnError(t *testing.T) {
 	client := newRuntimeTestClient(t, 0)
 	client.stream = &mockStream{sendErr: errors.New("send failure")}
 
@@ -555,14 +484,10 @@ func TestClientRunSendLoopBuffersAuditOnError(t *testing.T) {
 	errCh := make(chan error, 1)
 	go client.runSendLoop(ctx, errCh)
 
-	execMsg := &agentv1.LinkMsg{
-		Kind: &agentv1.LinkMsg_ExecTrailer{
-			ExecTrailer: &agentv1.ExecTrailer{RequestId: "send-loop"},
-		},
+	if err := client.ops.HandleExecRequest(ctx, &agentv1.ExecRequest{RequestId: "send-loop", AuditId: "delivery", Command: "true", TimeoutSec: 1, MaxOutputBytes: 100}); err != nil {
+		t.Fatal(err)
 	}
-
-	client.sendCh <- execMsg
-
+	client.ops.Wait()
 	select {
 	case err := <-errCh:
 		if err == nil {
@@ -573,7 +498,10 @@ func TestClientRunSendLoopBuffersAuditOnError(t *testing.T) {
 	}
 
 	if size := client.auditQueue.Size(); size != 1 {
-		t.Fatalf("expected trailer to be buffered, queue size %d", size)
+		t.Fatalf("expected result to be buffered, queue size %d", size)
+	}
+	if err := client.handleIncomingMessage(ctx, &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_AuditAck{AuditAck: &agentv1.AuditAck{AuditId: "delivery"}}}); err != nil || client.auditQueue.Size() != 0 {
+		t.Fatal("ack not processed", err)
 	}
 }
 
@@ -581,9 +509,9 @@ func TestClientRunReceiveLoopDispatches(t *testing.T) {
 	client := newRuntimeTestClient(t, 0)
 	client.stream = &mockStream{
 		recvMsgs: []*agentv1.LinkMsg{
-			{Kind: &agentv1.LinkMsg_ExecReq{
-				ExecReq: &agentv1.ExecReq{
-					RequestId: "req-1",
+			{Kind: &agentv1.LinkMsg_ExecRequest{
+				ExecRequest: &agentv1.ExecRequest{
+					RequestId: "req-1", MachineId: client.config.MachineID,
 				},
 			}},
 		},
@@ -823,5 +751,20 @@ func TestClientRunAuditUploaderLoopRespectsContext(t *testing.T) {
 
 	if len(errCh) != 0 {
 		t.Fatal("expected no error reported when context is canceled")
+	}
+}
+
+func TestRejectWrongMachine(t *testing.T) {
+	c := newRuntimeTestClient(t, 0)
+	for _, m := range []*agentv1.LinkMsg{
+		{Kind: &agentv1.LinkMsg_ExecRequest{ExecRequest: &agentv1.ExecRequest{RequestId: "exec", MachineId: "other"}}},
+		{Kind: &agentv1.LinkMsg_LogRequest{LogRequest: &agentv1.LogRequest{RequestId: "logs", MachineId: "other"}}},
+	} {
+		if err := c.handleIncomingMessage(t.Context(), m); err != nil {
+			t.Fatal(err)
+		}
+		if ack := (<-c.sendCh).GetAck(); ack.GetOk() || ack.GetReason() != "MACHINE_ID_MISMATCH" {
+			t.Fatal(ack)
+		}
 	}
 }

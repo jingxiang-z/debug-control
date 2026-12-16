@@ -64,19 +64,13 @@ type Client struct {
 	// gRPC connection and stream
 	conn   *grpc.ClientConn
 	stream agentv1.AgentService_StreamClient
-	client agentv1.AgentServiceClient
 
 	// Communication channels
 	sendCh chan *agentv1.LinkMsg
 
 	// Audit log management
-	auditQueue    *audit.Queue
-	auditUploader *audit.Uploader
-
-	// Handlers
-	execHandler   *handlers.ExecHandler
-	logHandler    *handlers.LogHandler
-	cancelHandler *handlers.CancelHandler
+	auditQueue *audit.Queue
+	ops        *handlers.Operations
 
 	// State tracking
 	mu                sync.RWMutex
@@ -156,23 +150,7 @@ func New(config Config) (*Client, error) {
 	}
 	c.auditQueue = auditQueue
 
-	// Initialize audit uploader
-	auditUploader, err := audit.NewUploader(audit.UploaderConfig{
-		Queue:    auditQueue,
-		SendFunc: c.sendMessageDirect, // Use direct send function that doesn't go through channel
-		Logger:   logger,
-	})
-	if err != nil {
-		cancel()
-		return nil, fmt.Errorf("failed to create audit uploader: %w", err)
-	}
-	c.auditUploader = auditUploader
-
-	// Initialize handlers
-	c.execHandler = handlers.NewExecHandler(c.sendCh, logger)
-	c.logHandler = handlers.NewLogHandler(c.sendCh, logger)
-	c.cancelHandler = handlers.NewCancelHandler(c.execHandler, c.logHandler, logger)
-
+	c.ops = handlers.New(c.sendCh, c.logger, c.auditQueue)
 	return c, nil
 }
 
@@ -187,8 +165,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		return fmt.Errorf("failed to create client: %w", err)
 	}
 
-	c.conn = conn
-	c.client = agentv1.NewAgentServiceClient(conn)
+	client := agentv1.NewAgentServiceClient(conn)
 
 	// Attach machine-id metadata to stream context
 	md := metadata.New(map[string]string{
@@ -197,14 +174,20 @@ func (c *Client) Connect(ctx context.Context) error {
 	streamCtx := metadata.NewOutgoingContext(c.ctx, md)
 
 	// Establish bidirectional stream
-	stream, err := c.client.Stream(streamCtx)
+	// Bound connection setup without inheriting the dial deadline on the live stream.
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	stream, err := client.Stream(streamCtx)
+	if !stop() {
+		return ctx.Err()
+	}
 	if err != nil {
-		c.conn.Close()
+		conn.Close()
 		return fmt.Errorf("failed to create stream: %w", err)
 	}
 
-	c.stream = stream
 	c.mu.Lock()
+	c.conn = conn
+	c.stream = stream
 	c.connected = true
 	c.connectionState = "CONNECTED"
 	c.reconnectAttempts = 0 // Reset reconnect counter on successful connection
@@ -216,64 +199,56 @@ func (c *Client) Connect(ctx context.Context) error {
 
 // Run starts the main agent loop. This blocks until context is cancelled.
 func (c *Client) Run(ctx context.Context) error {
-	c.logger.Info("starting agent")
-
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(c.ctx, cancel)
+	defer stop()
+	failures := 0
 	for {
-		// Attempt to connect (or reconnect)
 		if err := c.connectWithBackoff(ctx); err != nil {
-			// Only exit if context was cancelled
-			if ctx.Err() != nil {
-				c.logger.Info("agent stopping (context cancelled during connection)")
-				return ctx.Err()
-			}
-			// Otherwise, max retries exceeded
-			return fmt.Errorf("connection failed after max retries: %w", err)
+			return err
 		}
-
-		// Start background goroutines
-		errCh := make(chan error, 4)
-		loopCtx, loopCancel := context.WithCancel(ctx)
-
-		go c.runSendLoop(loopCtx, errCh)
-		go c.runReceiveLoop(loopCtx, errCh)
-		go c.runHeartbeatLoop(loopCtx, errCh)
-		go c.runAuditUploaderLoop(loopCtx, errCh)
-
-		// Wait for error or context cancellation
-		var loopErr error
+		started := time.Now()
+		session, end := context.WithCancel(ctx)
+		errs := make(chan error, 4)
+		var loops sync.WaitGroup
+		loops.Go(func() { c.runHeartbeatLoop(session, errs) })
+		loops.Go(func() { c.runSendLoop(session, errs) })
+		loops.Go(func() { c.runReceiveLoop(session, errs) })
+		loops.Go(func() { c.runAuditUploaderLoop(session, errs) })
 		select {
-		case loopErr = <-errCh:
-			c.logger.Warn("connection lost", "err", loopErr)
 		case <-ctx.Done():
-			c.logger.Info("agent stopping (context cancelled)")
-			loopCancel()
-			return ctx.Err()
+		case err := <-errs:
+			c.logger.Warn("agent session ended", "err", err)
 		}
-
-		// Cancel the loop context to stop all goroutines
-		loopCancel()
-
-		// Mark as disconnected
+		end()
 		c.mu.Lock()
+		conn := c.conn
 		c.connected = false
 		c.connectionState = "DISCONNECTED"
 		c.mu.Unlock()
-
-		// Close the current connection
-		if c.conn != nil {
-			c.conn.Close()
-			c.conn = nil
-		}
+		conn.Close()
+		loops.Wait()
+		c.ops.Wait()
+		c.mu.Lock()
+		c.conn = nil
 		c.stream = nil
-
-		// Check if this was an explicit shutdown (context cancelled)
+		c.mu.Unlock()
 		if ctx.Err() != nil {
-			c.logger.Info("agent stopping (context cancelled)")
 			return ctx.Err()
 		}
-
-		// Otherwise, attempt to reconnect
-		c.logger.Info("will attempt to reconnect to control plane")
+		// A fresh mailbox prevents buffered chunks crossing sessions.
+		c.sendCh = make(chan *agentv1.LinkMsg, sendChannelBufferSize)
+		c.ops = handlers.New(c.sendCh, c.logger, c.auditQueue)
+		if time.Since(started) >= c.config.HeartbeatInterval {
+			failures = 0
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(c.calculateBackoff(failures)):
+		}
+		failures++
 	}
 }
 
@@ -364,15 +339,14 @@ func (c *Client) connectWithBackoff(ctx context.Context) error {
 
 // calculateBackoff calculates exponential backoff delay.
 func (c *Client) calculateBackoff(attempt int) time.Duration {
-	// Exponential backoff: baseDelay * 2^attempt
-	delay := c.config.ReconnectBaseDelay * (1 << uint(attempt))
-
-	// Cap at max delay
-	if delay > c.config.ReconnectMaxDelay {
-		delay = c.config.ReconnectMaxDelay
+	delay := c.config.ReconnectBaseDelay
+	for range attempt {
+		if delay >= c.config.ReconnectMaxDelay/2 {
+			return c.config.ReconnectMaxDelay
+		}
+		delay *= 2
 	}
-
-	return delay
+	return min(delay, c.config.ReconnectMaxDelay)
 }
 
 // IsConnected returns whether the client is currently connected.
@@ -396,29 +370,15 @@ func (c *Client) Uptime() time.Duration {
 
 // runAuditUploaderLoop runs the audit uploader in a background goroutine.
 func (c *Client) runAuditUploaderLoop(ctx context.Context, errCh chan error) {
-	if err := c.auditUploader.Start(ctx); err != nil {
-		// Only report error if it's not a cancellation
-		if ctx.Err() == nil {
-			errCh <- fmt.Errorf("audit uploader failed: %w", err)
-		}
+	u, err := audit.NewUploader(audit.UploaderConfig{Queue: c.auditQueue, Logger: c.logger, SendFunc: func(m *agentv1.LinkMsg) error { return c.sendMessage(ctx, m) }})
+	if err == nil {
+		err = u.Start(ctx)
+	}
+	if err != nil && ctx.Err() == nil {
+		errCh <- err
 	}
 }
 
-// sendMessageDirect sends a message directly to the stream without going through the channel.
-// This is used by the audit uploader to avoid circular buffering issues.
-func (c *Client) sendMessageDirect(msg *agentv1.LinkMsg) error {
-	c.mu.RLock()
-	stream := c.stream
-	c.mu.RUnlock()
-
-	if stream == nil {
-		return fmt.Errorf("stream not connected")
-	}
-
-	return stream.Send(msg)
-}
-
-// GetAuditQueueDepth returns the current audit queue depth for heartbeat reporting.
 func (c *Client) GetAuditQueueDepth() int {
 	return c.auditQueue.Size()
 }

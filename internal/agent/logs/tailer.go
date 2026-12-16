@@ -42,7 +42,7 @@ type LogResult struct {
 // TailFile streams logs from a file.
 func (t *FileTailer) TailFile(
 	ctx context.Context,
-	req *agentv1.LogReq,
+	req *agentv1.LogRequest,
 	chunkSender func(*agentv1.LogChunk),
 ) (*LogResult, error) {
 	startTime := time.Now()
@@ -180,7 +180,7 @@ done:
 // streamFile reads and streams file contents, optionally following for new data
 func (t *FileTailer) streamFile(
 	ctx context.Context,
-	req *agentv1.LogReq,
+	req *agentv1.LogRequest,
 	file *os.File,
 	seq *uint64,
 	sizeLimiter *aglimiter.SizeLimiter,
@@ -231,7 +231,7 @@ func (t *FileTailer) streamFile(
 // followFile watches the file for new data using fsnotify
 func (t *FileTailer) followFile(
 	ctx context.Context,
-	req *agentv1.LogReq,
+	req *agentv1.LogRequest,
 	file *os.File,
 	seq *uint64,
 	sizeLimiter *aglimiter.SizeLimiter,
@@ -393,7 +393,7 @@ var errSizeLimitExceeded = fmt.Errorf("size limit exceeded")
 // sendLine sends a single line as a chunk, applying size limits.
 func (t *FileTailer) sendLine(
 	ctx context.Context,
-	req *agentv1.LogReq,
+	req *agentv1.LogRequest,
 	line string,
 	seq *uint64,
 	sizeLimiter *aglimiter.SizeLimiter,

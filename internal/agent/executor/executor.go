@@ -46,7 +46,7 @@ type ExecResult struct {
 // Execute runs a command and streams output chunks.
 func (e *Executor) Execute(
 	ctx context.Context,
-	req *agentv1.ExecReq,
+	req *agentv1.ExecRequest,
 	chunkSender func(*agentv1.ExecChunk),
 ) (*ExecResult, error) {
 	startTime := time.Now()

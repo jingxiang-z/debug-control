@@ -99,7 +99,7 @@ func TestExecStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	req := receive(t, a.sent).GetExecReq()
+	req := receive(t, a.sent).GetExecRequest()
 	if req.MachineId != id || req.Actor != "alice" || req.Args[0] != "a b" || req.TimeoutSec != 300 || req.MaxOutputBytes != 4<<20 {
 		t.Fatal(req)
 	}
@@ -113,7 +113,7 @@ func TestExecStream(t *testing.T) {
 	if ch := nextEvent(t, s); ch.Seq != 3 || ch.Stream != "stderr" || string(ch.Data) != "\x00\xff" {
 		t.Fatal(ch)
 	}
-	a.HandleExecTrailer(id, &agentv1.ExecTrailer{RequestId: "op-1", Note: "failed", ExitCode: 7, BytesStderr: 2})
+	a.HandleExecResult(id, &agentv1.ExecResult{RequestId: "op-1", Note: "failed", ExitCode: 7, BytesStderr: 2})
 	r := nextEvent(t, s).Completed
 	if r == nil || r.Reason != "exited" || *r.ExitCode != 7 || r.BytesStderr != 2 {
 		t.Fatal(r)
@@ -137,7 +137,7 @@ func TestFollowCancel(t *testing.T) {
 	}
 	defer s.Close()
 	op := nextEvent(t, s).OperationID
-	req := receive(t, a.sent).GetLogReq()
+	req := receive(t, a.sent).GetLogRequest()
 	if req.RequestId != op || req.GetJournalUnit() != "kubelet" || req.SinceUnixMs != since.UnixMilli() || req.TailLines != 10000 || !req.Follow {
 		t.Fatal(req)
 	}
@@ -145,10 +145,10 @@ func TestFollowCancel(t *testing.T) {
 	if err != nil || !accepted.Accepted || accepted.ID != op {
 		t.Fatal(accepted, err)
 	}
-	if receive(t, a.sent).GetCancelReq().RequestId != op {
+	if receive(t, a.sent).GetCancelRequest().RequestId != op {
 		t.Fatal("wrong cancellation")
 	}
-	a.HandleLogTrailer(id, &agentv1.LogTrailer{RequestId: op, EndedReason: "canceled"})
+	a.HandleLogResult(id, &agentv1.LogResult{RequestId: op, EndedReason: "canceled"})
 	if r := nextEvent(t, s).Completed; r == nil || r.Reason != "canceled" {
 		t.Fatal(r)
 	}
@@ -165,16 +165,16 @@ func TestDisconnectAndRejection(t *testing.T) {
 			t.Fatal(err)
 		}
 		op := nextEvent(t, s).OperationID
-		if req := receive(t, a.sent).GetLogReq(); req.GetFilePath() != "/a b" {
+		if req := receive(t, a.sent).GetLogRequest(); req.GetFilePath() != "/a b" {
 			t.Fatal(req)
 		}
 		switch how {
 		case "close":
 			s.Close()
-			if receive(t, a.sent).GetCancelReq().RequestId != op {
+			if receive(t, a.sent).GetCancelRequest().RequestId != op {
 				t.Fatal("missing cancel")
 			}
-			a.HandleLogTrailer(id, &agentv1.LogTrailer{RequestId: op, EndedReason: "canceled"})
+			a.HandleLogResult(id, &agentv1.LogResult{RequestId: op, EndedReason: "canceled"})
 			if rec := receive(t, a.logs); rec.RequestID != op {
 				t.Fatal(rec)
 			}
@@ -200,7 +200,7 @@ func TestExecSurvivesDisconnect(t *testing.T) {
 	op := nextEvent(t, s).OperationID
 	receive(t, a.sent)
 	s.Close()
-	a.HandleExecTrailer(id, &agentv1.ExecTrailer{RequestId: op, Note: "ok"})
+	a.HandleExecResult(id, &agentv1.ExecResult{RequestId: op, Note: "ok"})
 	if rec := receive(t, a.exec); rec.RequestID != op || rec.Result != "ok" || len(a.sent) != 0 {
 		t.Fatal(rec)
 	}
@@ -233,7 +233,7 @@ func TestEmptyLogCompletion(t *testing.T) {
 	}
 	defer s.Close()
 	op := nextEvent(t, s).OperationID
-	a.HandleLogTrailer(id, &agentv1.LogTrailer{RequestId: op, EndedReason: "eof"})
+	a.HandleLogResult(id, &agentv1.LogResult{RequestId: op, EndedReason: "eof"})
 	if r := nextEvent(t, s).Completed; r == nil || r.Reason != "eof" || r.BytesSent != 0 {
 		t.Fatal(r)
 	}

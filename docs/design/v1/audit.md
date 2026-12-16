@@ -33,12 +33,20 @@ Check the [appropriate permission](access-control.md#permissions) before retriev
 
 ## Storage and retention
 
-The chart applies [numbered migrations](../../../charts/sreplane/files/migrations) in order. Direct deployments must apply them before startup. The service inserts and reads records. [Database triggers](../../../charts/sreplane/files/migrations/0001_init.sql) reject updates and deletes.
+The chart applies [numbered migrations](../../../charts/sreplane/files/migrations) in order. Direct deployments must apply them before startup. The [initial schema](../../../charts/sreplane/files/migrations/0001_init.sql) creates both `pending_audits` and `audit_records`. Database triggers reject updates and deletes on `audit_records` only.
 
 The [V1 requirements](../../requirements/v1.md#5-audit-collection--storage) set a configurable retention period of at least 30 days. Expiry requires a separate storage policy because ordinary row deletion is blocked.
 
 ## Delivery guarantees
 
-When delivery of an `ExecResult` or `LogResult` fails, the agent queues the result on disk at `/var/lib/sred/audit.queue`. Report queue depth in heartbeats and retry with exponential backoff after [reconnection](agent.md#reconnection). Keep retries separate from live output.
+When auditing is enabled, the backend creates a new UUID for each dispatch and writes the verified actor, machine, action, operation ID and request parameters to `pending_audits`. It sends the UUID as `audit_id` and records explicit cancellation against the same row. If PostgreSQL cannot accept the initial write, dispatch fails with HTTP 503. With auditing disabled, the backend omits the UUID and the agent skips the queue.
 
-A successful gRPC send cannot confirm a PostgreSQL commit. Durable replay across backend restarts requires recoverable request metadata, duplicate detection and a persistence acknowledgment beyond the [agent protocol](../../../proto/v1/service.proto). An operation ID alone cannot identify a duplicate because callers can reuse IDs after completion.
+The agent reserves a queue slot before accepting work. It rejects new audited work with `AUDIT_QUEUE_FULL` when all 1,000 default slots are in use. It writes the terminal result to `/var/lib/sred/audit.queue` before sending it, including when session loss cancels the task. Heartbeats report the number of queued results. The uploader retries unconfirmed results with exponential backoff capped at five minutes and resumes after [reconnection](agent.md#reconnection).
+
+An `AuditReplay` only carries a result. It cannot execute a command, deliver output or complete a live request. The backend checks the UUID, machine ID, operation ID and action. One SQL statement moves the matching pending row into `audit_records` with the dispatch UUID as its primary key. The backend sends `AuditAck` after commit or after finding an identical dispatch already recorded. Only this acknowledgment removes the queued result. Reusing an operation ID creates a separate audit record.
+
+## Recovery limits
+
+If an agent disappears before saving a result, the backend retains pending metadata. Pending rows stay out of audit reads until a matching result arrives. A failed disk write leaves the result in memory for retry and logs the error. A process restart can lose that in-memory copy.
+
+The agent retains queued results that lack a dispatch UUID on disk and skips automatic replay. They count toward queue capacity.

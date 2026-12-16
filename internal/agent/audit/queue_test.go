@@ -9,7 +9,7 @@ import (
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
-func TestQueue_EnqueueDequeue(t *testing.T) {
+func TestQueue_EnqueueAcknowledge(t *testing.T) {
 	tmpDir := t.TempDir()
 	queuePath := filepath.Join(tmpDir, "test.queue")
 
@@ -26,7 +26,7 @@ func TestQueue_EnqueueDequeue(t *testing.T) {
 		record := &Record{
 			ID:   "test-id-" + string(rune('0'+i)),
 			Type: RecordTypeExec,
-			ExecTrailer: &agentv1.ExecTrailer{
+			ExecResult: &agentv1.ExecResult{
 				RequestId: "test-id-" + string(rune('0'+i)),
 				ExitCode:  0,
 			},
@@ -41,8 +41,12 @@ func TestQueue_EnqueueDequeue(t *testing.T) {
 		t.Errorf("expected size 5, got %d", size)
 	}
 
-	// Dequeue some records
-	records := q.Dequeue(3)
+	records := q.Peek(3)
+	for _, r := range records {
+		if err := q.Acknowledge(r.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if len(records) != 3 {
 		t.Errorf("expected 3 records, got %d", len(records))
 	}
@@ -75,7 +79,7 @@ func TestQueue_Persistence(t *testing.T) {
 		record := &Record{
 			ID:   "persisted-" + string(rune('0'+i)),
 			Type: RecordTypeLog,
-			LogTrailer: &agentv1.LogTrailer{
+			LogResult: &agentv1.LogResult{
 				RequestId: "persisted-" + string(rune('0'+i)),
 				BytesSent: uint64(100 * i),
 			},
@@ -99,8 +103,8 @@ func TestQueue_Persistence(t *testing.T) {
 		t.Errorf("expected size 3 after loading, got %d", size)
 	}
 
-	// Dequeue and verify content
-	records := q2.Dequeue(1)
+	// Verify content
+	records := q2.Peek(1)
 	if len(records) != 1 {
 		t.Fatalf("expected 1 record, got %d", len(records))
 	}
@@ -122,33 +126,25 @@ func TestQueue_MaxSize(t *testing.T) {
 		t.Fatalf("failed to create queue: %v", err)
 	}
 
-	// Enqueue more than max size
-	for i := 0; i < 5; i++ {
-		record := &Record{
-			ID:   "test-" + string(rune('0'+i)),
-			Type: RecordTypeExec,
-			ExecTrailer: &agentv1.ExecTrailer{
-				RequestId: "test-" + string(rune('0'+i)),
-			},
-		}
-		if err := q.Enqueue(record); err != nil {
-			t.Fatalf("failed to enqueue record: %v", err)
+	for _, id := range []string{"a", "b", "c"} {
+		if !q.Reserve(id) {
+			t.Fatal(id)
 		}
 	}
-
-	// Size should be capped at max
-	if size := q.Size(); size != 3 {
-		t.Errorf("expected size 3 (capped), got %d", size)
+	if q.Reserve("d") {
+		t.Fatal("overbooked")
 	}
-
-	// Oldest records should be dropped (0, 1 dropped, 2, 3, 4 remain)
-	records := q.Dequeue(1)
-	if len(records) != 1 {
-		t.Fatalf("expected 1 record, got %d", len(records))
+	q.Release("c")
+	if !q.Reserve("d") {
+		t.Fatal("slot leaked")
 	}
-
-	if records[0].ID != "test-2" {
-		t.Errorf("expected oldest remaining ID 'test-2', got %s", records[0].ID)
+	for _, id := range []string{"a", "b", "d"} {
+		if err := q.Enqueue(&Record{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if q.Enqueue(&Record{ID: "e"}) == nil || q.Peek(1)[0].ID != "a" {
+		t.Fatal("unacknowledged result evicted")
 	}
 }
 
@@ -167,7 +163,7 @@ func TestQueue_RetryUpload(t *testing.T) {
 	record := &Record{
 		ID:   "retry-test",
 		Type: RecordTypeExec,
-		ExecTrailer: &agentv1.ExecTrailer{
+		ExecResult: &agentv1.ExecResult{
 			RequestId: "retry-test",
 		},
 		Attempts: 2,
@@ -176,7 +172,7 @@ func TestQueue_RetryUpload(t *testing.T) {
 	if err := q.Enqueue(record); err != nil {
 		t.Fatal(err)
 	}
-	if err := q.finishUpload(record, true); err != nil {
+	if err := q.markAttempt(record); err != nil {
 		t.Fatalf("failed to mark record as failed: %v", err)
 	}
 
@@ -234,7 +230,7 @@ func TestQueue_PersistLockedError(t *testing.T) {
 	record := &Record{
 		ID:   "persist",
 		Type: RecordTypeExec,
-		ExecTrailer: &agentv1.ExecTrailer{
+		ExecResult: &agentv1.ExecResult{
 			RequestId: "persist",
 		},
 	}
@@ -257,27 +253,5 @@ func TestQueue_PersistLockedError(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("expected persistLocked to fail for read-only directory")
-	}
-}
-
-func TestQueueFinishUploadAfterEviction(t *testing.T) {
-	q, err := NewQueue(QueueConfig{FilePath: filepath.Join(t.TempDir(), "audit.queue"), MaxSize: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	first := &Record{ID: "reused"}
-	replacement := &Record{ID: first.ID}
-	for _, record := range []*Record{first, replacement} {
-		if err := q.Enqueue(record); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, retry := range []bool{false, true} {
-		if err := q.finishUpload(first, retry); err != nil {
-			t.Fatal(err)
-		}
-		if got := q.Peek(2); len(got) != 1 || got[0] != replacement {
-			t.Fatal("late upload result displaced the replacement record")
-		}
 	}
 }

@@ -10,24 +10,24 @@ import (
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
-func newExecHandler(t *testing.T) (*ExecHandler, chan *agentv1.LinkMsg) {
+func newExecHandler(t *testing.T) (*Operations, chan *agentv1.LinkMsg) {
 	t.Helper()
 	sendCh := make(chan *agentv1.LinkMsg, 16)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewExecHandler(sendCh, logger), sendCh
+	return New(sendCh, logger, nil), sendCh
 }
 
-func TestExecHandlerHandleExecReqValidatesRequests(t *testing.T) {
+func TestExecHandlerHandleExecRequestValidatesRequests(t *testing.T) {
 	handler, sendCh := newExecHandler(t)
 
 	tests := []struct {
 		name       string
-		req        *agentv1.ExecReq
+		req        *agentv1.ExecRequest
 		wantReason string
 	}{
 		{
 			name: "missing request id",
-			req: &agentv1.ExecReq{
+			req: &agentv1.ExecRequest{
 				Command:        "echo",
 				TimeoutSec:     5,
 				MaxOutputBytes: 1024,
@@ -36,7 +36,7 @@ func TestExecHandlerHandleExecReqValidatesRequests(t *testing.T) {
 		},
 		{
 			name: "missing command",
-			req: &agentv1.ExecReq{
+			req: &agentv1.ExecRequest{
 				RequestId:      "req-1",
 				TimeoutSec:     5,
 				MaxOutputBytes: 1024,
@@ -45,7 +45,7 @@ func TestExecHandlerHandleExecReqValidatesRequests(t *testing.T) {
 		},
 		{
 			name: "missing timeout",
-			req: &agentv1.ExecReq{
+			req: &agentv1.ExecRequest{
 				RequestId:      "req-2",
 				Command:        "echo",
 				MaxOutputBytes: 1024,
@@ -54,7 +54,7 @@ func TestExecHandlerHandleExecReqValidatesRequests(t *testing.T) {
 		},
 		{
 			name: "missing max output bytes",
-			req: &agentv1.ExecReq{
+			req: &agentv1.ExecRequest{
 				RequestId:  "req-3",
 				Command:    "echo",
 				TimeoutSec: 5,
@@ -65,8 +65,8 @@ func TestExecHandlerHandleExecReqValidatesRequests(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := handler.HandleExecReq(context.Background(), tt.req); err != nil {
-				t.Fatalf("HandleExecReq returned error: %v", err)
+			if err := handler.HandleExecRequest(context.Background(), tt.req); err != nil {
+				t.Fatalf("HandleExecRequest returned error: %v", err)
 			}
 
 			select {
@@ -88,20 +88,17 @@ func TestExecHandlerHandleExecReqValidatesRequests(t *testing.T) {
 func TestExecHandlerRejectsDuplicateRequestID(t *testing.T) {
 	handler, sendCh := newExecHandler(t)
 
-	handler.activeExecs["dup"] = &execContext{
-		ctx:    context.Background(),
-		cancel: func() {},
-	}
+	handler.active["dup"] = func() {}
 
-	req := &agentv1.ExecReq{
+	req := &agentv1.ExecRequest{
 		RequestId:      "dup",
 		Command:        "echo",
 		TimeoutSec:     5,
 		MaxOutputBytes: 1024,
 	}
 
-	if err := handler.HandleExecReq(context.Background(), req); err != nil {
-		t.Fatalf("HandleExecReq returned error: %v", err)
+	if err := handler.HandleExecRequest(context.Background(), req); err != nil {
+		t.Fatalf("HandleExecRequest returned error: %v", err)
 	}
 
 	select {
@@ -115,10 +112,10 @@ func TestExecHandlerRejectsDuplicateRequestID(t *testing.T) {
 	}
 }
 
-func TestExecHandlerHandleExecReqSuccess(t *testing.T) {
+func TestExecHandlerHandleExecRequestSuccess(t *testing.T) {
 	handler, sendCh := newExecHandler(t)
 
-	req := &agentv1.ExecReq{
+	req := &agentv1.ExecRequest{
 		RequestId:      "exec-success",
 		Command:        "echo",
 		Args:           []string{"hello world"},
@@ -126,8 +123,8 @@ func TestExecHandlerHandleExecReqSuccess(t *testing.T) {
 		MaxOutputBytes: 4096,
 	}
 
-	if err := handler.HandleExecReq(context.Background(), req); err != nil {
-		t.Fatalf("HandleExecReq returned error: %v", err)
+	if err := handler.HandleExecRequest(context.Background(), req); err != nil {
+		t.Fatalf("HandleExecRequest returned error: %v", err)
 	}
 
 	select {
@@ -143,51 +140,17 @@ func TestExecHandlerHandleExecReqSuccess(t *testing.T) {
 	for {
 		select {
 		case msg := <-sendCh:
-			if trailer := msg.GetExecTrailer(); trailer != nil {
-				if trailer.GetExitCode() != 0 {
-					t.Fatalf("expected exit code 0, got %+v", trailer)
+			if outcome := msg.GetExecResult(); outcome != nil {
+				if outcome.GetExitCode() != 0 {
+					t.Fatalf("expected exit code 0, got %+v", outcome)
 				}
-				if trailer.GetResolvedPath() == "" {
+				if outcome.GetResolvedPath() == "" {
 					t.Fatal("expected resolved path to be populated")
 				}
 				return
 			}
 		case <-timeout:
-			t.Fatal("timed out waiting for exec trailer")
+			t.Fatal("timed out waiting for exec outcome")
 		}
-	}
-}
-
-func TestExecHandlerCancelExec(t *testing.T) {
-	handler, _ := newExecHandler(t)
-
-	// Unknown ID should return error
-	if err := handler.CancelExec("missing"); err == nil {
-		t.Fatal("expected error when canceling unknown request")
-	}
-
-	cancelled := make(chan struct{}, 1)
-	handler.activeExecs["exec-cancel"] = &execContext{
-		ctx: context.Background(),
-		cancel: func() {
-			cancelled <- struct{}{}
-		},
-	}
-
-	if err := handler.CancelExec("exec-cancel"); err != nil {
-		t.Fatalf("CancelExec failed: %v", err)
-	}
-
-	select {
-	case <-cancelled:
-	case <-time.After(time.Second):
-		t.Fatal("expected cancel function to be invoked")
-	}
-
-	handler.mu.Lock()
-	execCtx := handler.activeExecs["exec-cancel"]
-	handler.mu.Unlock()
-	if execCtx == nil || execCtx.cancelTimeMs == 0 {
-		t.Fatal("expected cancelTimeMs to be recorded")
 	}
 }

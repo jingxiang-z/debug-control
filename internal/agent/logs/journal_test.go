@@ -33,12 +33,12 @@ func TestJournalTailer_BasicRead(t *testing.T) {
 	tailer := NewJournalTailer(slog.Default())
 
 	// Use a common system unit that should have entries
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		TailLines: 5, // Only read last 5 entries
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
+	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*agentv1.LogChunk
 	chunkSender := func(chunk *agentv1.LogChunk) {
@@ -85,11 +85,11 @@ func TestJournalTailer_SizeLimit(t *testing.T) {
 
 	// First, check if there's enough data in the journal to test size limiting
 	// Read without limit to see how much data is available
-	preCheckReq := &agentv1.LogReq{
+	preCheckReq := &agentv1.LogRequest{
 		RequestId: "test-req-precheck",
 		MaxBytes:  1024 * 1024, // Large limit for pre-check
 	}
-	preCheckReq.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
+	preCheckReq.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	preCheckResult, err := tailer.TailJournal(context.Background(), preCheckReq, func(chunk *agentv1.LogChunk) {})
 	if err != nil {
@@ -102,11 +102,11 @@ func TestJournalTailer_SizeLimit(t *testing.T) {
 	}
 
 	// Now run the actual test with a small size limit
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		MaxBytes:  100, // Very small limit
 	}
-	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
+	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*agentv1.LogChunk
 	chunkSender := func(chunk *agentv1.LogChunk) {
@@ -146,12 +146,12 @@ func TestJournalTailer_ContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		Follow:    true, // Follow mode to test cancellation
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
+	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	chunkSender := func(chunk *agentv1.LogChunk) {}
 
@@ -176,13 +176,13 @@ func TestJournalTailer_Timeout(t *testing.T) {
 
 	tailer := NewJournalTailer(slog.Default())
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId:    "test-req-1",
 		Follow:       true, // Follow mode so we don't hit EOF
 		MaxDurationS: 1,    // 1 second timeout
 		MaxBytes:     1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
+	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	chunkSender := func(chunk *agentv1.LogChunk) {}
 
@@ -214,12 +214,12 @@ func TestJournalTailer_TailLines(t *testing.T) {
 
 	tailer := NewJournalTailer(slog.Default())
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		TailLines: 10,
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
+	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*agentv1.LogChunk
 	chunkSender := func(chunk *agentv1.LogChunk) {
@@ -257,12 +257,12 @@ func TestJournalTailer_SinceTimestamp(t *testing.T) {
 	// Get timestamp from 1 minute ago
 	since := time.Now().Add(-1 * time.Minute).UnixMilli()
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId:   "test-req-1",
 		SinceUnixMs: since,
 		MaxBytes:    1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
+	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*agentv1.LogChunk
 	chunkSender := func(chunk *agentv1.LogChunk) {
@@ -293,11 +293,11 @@ func TestJournalTailer_EmptyUnit(t *testing.T) {
 	tailer := NewJournalTailer(slog.Default())
 
 	// Use a unit name that's unlikely to exist
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "nonexistent-test-unit-12345.service"}
+	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "nonexistent-test-unit-12345.service"}
 
 	var chunks []*agentv1.LogChunk
 	chunkSender := func(chunk *agentv1.LogChunk) {
@@ -333,12 +333,12 @@ func TestJournalTailer_SequenceNumbers(t *testing.T) {
 
 	tailer := NewJournalTailer(slog.Default())
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		TailLines: 5,
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
+	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*agentv1.LogChunk
 	chunkSender := func(chunk *agentv1.LogChunk) {
@@ -385,13 +385,13 @@ func TestJournalTailer_FollowMode(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		Follow:    true,
 		TailLines: 5, // Start with last 5 entries
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
+	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*agentv1.LogChunk
 	chunkSender := func(chunk *agentv1.LogChunk) {

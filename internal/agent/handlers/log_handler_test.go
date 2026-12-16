@@ -13,10 +13,10 @@ import (
 )
 
 // setupLogHandlerTest creates a log handler for testing
-func setupLogHandlerTest(t *testing.T) (*LogHandler, chan *agentv1.LinkMsg) {
+func setupLogHandlerTest(t *testing.T) (*Operations, chan *agentv1.LinkMsg) {
 	sendCh := make(chan *agentv1.LinkMsg, 100)
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-	handler := NewLogHandler(sendCh, logger)
+	handler := New(sendCh, logger, nil)
 
 	return handler, sendCh
 }
@@ -34,16 +34,16 @@ func TestLogHandler_SuccessfulFileStream(t *testing.T) {
 	}
 
 	// Create request
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	// Handle request
-	err := handler.HandleLogReq(context.Background(), req)
+	err := handler.HandleLogRequest(context.Background(), req)
 	if err != nil {
-		t.Fatalf("HandleLogReq failed: %v", err)
+		t.Fatalf("HandleLogRequest failed: %v", err)
 	}
 
 	// Collect messages
@@ -61,13 +61,13 @@ func TestLogHandler_SuccessfulFileStream(t *testing.T) {
 		t.Fatal("expected log chunks")
 	}
 
-	// Verify trailer
-	trailer := findLogTrailer(t, messages, "test-req-1")
-	if trailer.EndedReason != "eof" {
-		t.Errorf("expected ended_reason 'eof', got %q", trailer.EndedReason)
+	// Verify outcome
+	outcome := findLogResult(t, messages, "test-req-1")
+	if outcome.EndedReason != "eof" {
+		t.Errorf("expected ended_reason 'eof', got %q", outcome.EndedReason)
 	}
-	if trailer.BytesSent != uint64(len(content)) {
-		t.Errorf("expected %d bytes sent, got %d", len(content), trailer.BytesSent)
+	if outcome.BytesSent != uint64(len(content)) {
+		t.Errorf("expected %d bytes sent, got %d", len(content), outcome.BytesSent)
 	}
 }
 
@@ -75,15 +75,15 @@ func TestLogHandler_SuccessfulFileStream(t *testing.T) {
 func TestLogHandler_MissingRequestID(t *testing.T) {
 	handler, sendCh := setupLogHandlerTest(t)
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "", // Missing!
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: "/tmp/test.log"}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: "/tmp/test.log"}
 
-	err := handler.HandleLogReq(context.Background(), req)
+	err := handler.HandleLogRequest(context.Background(), req)
 	if err != nil {
-		t.Fatalf("HandleLogReq failed: %v", err)
+		t.Fatalf("HandleLogRequest failed: %v", err)
 	}
 
 	// Should send NACK
@@ -108,15 +108,15 @@ func TestLogHandler_MissingRequestID(t *testing.T) {
 func TestLogHandler_MissingSource(t *testing.T) {
 	handler, sendCh := setupLogHandlerTest(t)
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		MaxBytes:  1024 * 1024,
 		// No FilePath or JournalUnit
 	}
 
-	err := handler.HandleLogReq(context.Background(), req)
+	err := handler.HandleLogRequest(context.Background(), req)
 	if err != nil {
-		t.Fatalf("HandleLogReq failed: %v", err)
+		t.Fatalf("HandleLogRequest failed: %v", err)
 	}
 
 	// Should send NACK
@@ -157,17 +157,17 @@ func TestLogHandler_DuplicateRequestID(t *testing.T) {
 		t.Fatalf("failed to create test file: %v", err)
 	}
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		Follow:    true, // Keep stream open to test duplicate
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	// Start first request
-	err := handler.HandleLogReq(context.Background(), req)
+	err := handler.HandleLogRequest(context.Background(), req)
 	if err != nil {
-		t.Fatalf("first HandleLogReq failed: %v", err)
+		t.Fatalf("first HandleLogRequest failed: %v", err)
 	}
 
 	// Wait for ACK
@@ -182,9 +182,9 @@ func TestLogHandler_DuplicateRequestID(t *testing.T) {
 	}
 
 	// Try to start duplicate request with same ID
-	err = handler.HandleLogReq(context.Background(), req)
+	err = handler.HandleLogRequest(context.Background(), req)
 	if err != nil {
-		t.Fatalf("second HandleLogReq failed: %v", err)
+		t.Fatalf("second HandleLogRequest failed: %v", err)
 	}
 
 	// Should send NACK for duplicate
@@ -209,26 +209,26 @@ func TestLogHandler_DuplicateRequestID(t *testing.T) {
 	}
 
 	// Clean up: cancel the first request (still in follow mode)
-	err = handler.CancelLog("test-req-1")
+	err = handler.Cancel("test-req-1")
 	if err != nil {
 		t.Fatalf("CancelLog failed: %v", err)
 	}
 
-	// Drain all remaining messages including trailer
-	// The log stream might have already sent chunks and trailer
+	// Drain all remaining messages including outcome
+	// The log stream might have already sent chunks and outcome
 	timeout := time.After(2 * time.Second)
-	gotTrailer := false
-	for !gotTrailer {
+	gotOutcome := false
+	for !gotOutcome {
 		select {
 		case msg := <-sendCh:
-			if msg.GetLogTrailer() != nil {
-				gotTrailer = true
+			if msg.GetLogResult() != nil {
+				gotOutcome = true
 			}
 			// Keep draining chunks
 		case <-timeout:
 			// If we timeout, the goroutine might have already completed
 			// This can happen if the file watcher setup failed early
-			t.Logf("Warning: did not receive trailer in cleanup (watcher may have failed)")
+			t.Logf("Warning: did not receive outcome in cleanup (watcher may have failed)")
 			return
 		}
 	}
@@ -248,17 +248,17 @@ func TestLogHandler_CancelLog(t *testing.T) {
 		t.Fatalf("failed to create test file: %v", err)
 	}
 
-	req := &agentv1.LogReq{
+	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
 		Follow:    true, // Keep stream open for cancellation test
 		MaxBytes:  1024 * 1024,
 	}
-	req.Source = &agentv1.LogReq_FilePath{FilePath: testFile}
+	req.Source = &agentv1.LogRequest_FilePath{FilePath: testFile}
 
 	// Start streaming
-	err := handler.HandleLogReq(context.Background(), req)
+	err := handler.HandleLogRequest(context.Background(), req)
 	if err != nil {
-		t.Fatalf("HandleLogReq failed: %v", err)
+		t.Fatalf("HandleLogRequest failed: %v", err)
 	}
 
 	// Wait for ACK
@@ -281,30 +281,30 @@ func TestLogHandler_CancelLog(t *testing.T) {
 	}
 
 	// Now cancel the stream
-	err = handler.CancelLog("test-req-1")
+	err = handler.Cancel("test-req-1")
 	if err != nil {
 		t.Fatalf("CancelLog failed: %v", err)
 	}
 
-	// Wait for trailer - it should arrive shortly after cancellation
-	var trailer *agentv1.LogTrailer
+	// Wait for outcome - it should arrive shortly after cancellation
+	var outcome *agentv1.LogResult
 	timeout := time.After(3 * time.Second)
 	messageCount := 0
-	for trailer == nil {
+	for outcome == nil {
 		select {
 		case msg, ok := <-sendCh:
 			if !ok {
-				t.Fatal("send channel closed before trailer received")
+				t.Fatal("send channel closed before outcome received")
 			}
 			messageCount++
-			t.Logf("Received message %d after cancel: ACK=%v, Chunk=%v, Trailer=%v",
-				messageCount, msg.GetAck() != nil, msg.GetLogChunk() != nil, msg.GetLogTrailer() != nil)
-			if msg.GetLogTrailer() != nil {
-				trailer = msg.GetLogTrailer()
+			t.Logf("Received message %d after cancel: ACK=%v, Chunk=%v, Result=%v",
+				messageCount, msg.GetAck() != nil, msg.GetLogChunk() != nil, msg.GetLogResult() != nil)
+			if msg.GetLogResult() != nil {
+				outcome = msg.GetLogResult()
 			}
 			// Skip any remaining chunks
 		case <-timeout:
-			t.Fatalf("timeout waiting for trailer after cancellation (received %d messages)", messageCount)
+			t.Fatalf("timeout waiting for outcome after cancellation (received %d messages)", messageCount)
 		}
 	}
 
@@ -312,22 +312,22 @@ func TestLogHandler_CancelLog(t *testing.T) {
 		t.Fatal("never received ACK")
 	}
 
-	if trailer.RequestId != "test-req-1" {
-		t.Errorf("trailer has wrong request_id: expected %q, got %q", "test-req-1", trailer.RequestId)
+	if outcome.RequestId != "test-req-1" {
+		t.Errorf("outcome has wrong request_id: expected %q, got %q", "test-req-1", outcome.RequestId)
 	}
 
 	// Should have "canceled" reason, or "error" if file watch setup failed
-	if trailer.EndedReason != "canceled" && trailer.EndedReason != "error" {
-		t.Errorf("expected ended_reason 'canceled' or 'error', got %q", trailer.EndedReason)
+	if outcome.EndedReason != "canceled" && outcome.EndedReason != "error" {
+		t.Errorf("expected ended_reason 'canceled' or 'error', got %q", outcome.EndedReason)
 	}
-	t.Logf("Test completed successfully with ended_reason=%q", trailer.EndedReason)
+	t.Logf("Test completed successfully with ended_reason=%q", outcome.EndedReason)
 }
 
 // TestLogHandler_CancelNonExistent tests cancelling non-existent stream
 func TestLogHandler_CancelNonExistent(t *testing.T) {
 	handler, _ := setupLogHandlerTest(t)
 
-	err := handler.CancelLog("non-existent-id")
+	err := handler.Cancel("non-existent-id")
 	if err == nil {
 		t.Error("expected error when cancelling non-existent stream")
 	}
@@ -343,8 +343,8 @@ func collectMessages(t *testing.T, ch chan *agentv1.LinkMsg, timeout time.Durati
 		select {
 		case msg := <-ch:
 			messages = append(messages, msg)
-			// Check if we got a trailer (end of stream)
-			if msg.GetLogTrailer() != nil {
+			// Check if we got a outcome (end of stream)
+			if msg.GetLogResult() != nil {
 				return messages
 			}
 		case <-deadline:
@@ -363,7 +363,7 @@ func newStubFileTailer() *stubFileTailer {
 	}
 }
 
-func (s *stubFileTailer) TailFile(ctx context.Context, req *agentv1.LogReq, chunkSender func(*agentv1.LogChunk)) (*logs.LogResult, error) {
+func (s *stubFileTailer) TailFile(ctx context.Context, req *agentv1.LogRequest, chunkSender func(*agentv1.LogChunk)) (*logs.LogResult, error) {
 	close(s.started)
 	<-ctx.Done()
 	now := time.Now().UnixMilli()
@@ -395,12 +395,12 @@ func findLogChunks(messages []*agentv1.LinkMsg, requestID string) []*agentv1.Log
 	return chunks
 }
 
-func findLogTrailer(t *testing.T, messages []*agentv1.LinkMsg, requestID string) *agentv1.LogTrailer {
+func findLogResult(t *testing.T, messages []*agentv1.LinkMsg, requestID string) *agentv1.LogResult {
 	for _, msg := range messages {
-		if trailer := msg.GetLogTrailer(); trailer != nil && trailer.RequestId == requestID {
-			return trailer
+		if outcome := msg.GetLogResult(); outcome != nil && outcome.RequestId == requestID {
+			return outcome
 		}
 	}
-	t.Fatalf("LogTrailer not found for request %s", requestID)
+	t.Fatalf("LogResult not found for request %s", requestID)
 	return nil
 }

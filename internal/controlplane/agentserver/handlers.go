@@ -13,27 +13,33 @@ import (
 // The machineID is already known from gRPC metadata, so we use it for all message handling.
 func (s *Server) handleIncomingMessage(msg *agentv1.LinkMsg, machineID string, peerAddr string, sendCh chan *agentv1.LinkMsg) error {
 	if msg.GetStatus() != nil {
-		return s.handleStatus(msg.GetStatus(), machineID, peerAddr)
+		return s.handleStatus(msg.GetStatus(), machineID, peerAddr, sendCh)
 	}
 	// Serialize operation delivery with replacement of this machine's session.
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if conn := s.agents[machineID]; conn == nil || conn.sendCh != sendCh {
+	conn := s.agents[machineID]
+	if conn == nil || conn.sendCh != sendCh {
 		return nil
 	}
 	switch {
+	case msg.GetAuditReplay() != nil:
+		if h := s.getHandler(); h != nil {
+			h.HandleAuditReplay(machineID, msg.GetAuditReplay(), conn)
+		}
+		return nil
 	case msg.GetAck() != nil:
 		return s.handleAck(msg.GetAck(), machineID)
 	case msg.GetError() != nil:
 		return s.handleCtrlError(msg.GetError(), machineID)
 	case msg.GetExecChunk() != nil:
 		return s.handleExecChunk(msg.GetExecChunk(), machineID)
-	case msg.GetExecTrailer() != nil:
-		return s.handleExecTrailer(msg.GetExecTrailer(), machineID)
+	case msg.GetExecResult() != nil:
+		return s.handleExecResult(msg.GetExecResult(), machineID)
 	case msg.GetLogChunk() != nil:
 		return s.handleLogChunk(msg.GetLogChunk(), machineID)
-	case msg.GetLogTrailer() != nil:
-		return s.handleLogTrailer(msg.GetLogTrailer(), machineID)
+	case msg.GetLogResult() != nil:
+		return s.handleLogResult(msg.GetLogResult(), machineID)
 	default:
 		s.logger.Warn("unhandled link message", "machine", machineID)
 		return nil
@@ -41,7 +47,7 @@ func (s *Server) handleIncomingMessage(msg *agentv1.LinkMsg, machineID string, p
 }
 
 // handleStatus processes agent status/heartbeat messages.
-func (s *Server) handleStatus(statusMsg *agentv1.Status, machineID string, peerAddr string) error {
+func (s *Server) handleStatus(statusMsg *agentv1.Status, machineID string, peerAddr string, sendCh chan *agentv1.LinkMsg) error {
 	// Validate that the machine ID in the Status message matches the metadata
 	if statusMsg.GetMachineId() != "" && statusMsg.GetMachineId() != machineID {
 		s.logger.Warn("status machine ID mismatch",
@@ -60,7 +66,14 @@ func (s *Server) handleStatus(statusMsg *agentv1.Status, machineID string, peerA
 	)
 
 	// Update connection with heartbeat information
-	s.updateConnectionStatus(machineID, statusMsg)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	conn := s.agents[machineID]
+	if conn == nil || conn.sendCh != sendCh {
+		return nil
+	}
+	conn.lastStatus = statusMsg
+	conn.lastStatusAt = time.Now()
 
 	// Queue async status update to k8s Machine CRD
 	s.queueStatusUpdate(machineID, machineStatus(statusMsg, mapHealthToPhase(statusMsg.GetHealth()), time.Now()))
@@ -135,16 +148,16 @@ func (s *Server) handleExecChunk(chunk *agentv1.ExecChunk, machineID string) err
 	return nil
 }
 
-// handleExecTrailer processes command execution completion trailers.
-func (s *Server) handleExecTrailer(trailer *agentv1.ExecTrailer, machineID string) error {
-	s.logger.Info("exec trailer",
+// handleExecResult processes command execution completion outcomes.
+func (s *Server) handleExecResult(outcome *agentv1.ExecResult, machineID string) error {
+	s.logger.Info("exec outcome",
 		"machine", machineID,
-		"request_id", trailer.GetRequestId(),
-		"exit_code", trailer.GetExitCode(),
-		"note", trailer.GetNote(),
+		"request_id", outcome.GetRequestId(),
+		"exit_code", outcome.GetExitCode(),
+		"note", outcome.GetNote(),
 	)
 	if h := s.getHandler(); h != nil {
-		h.HandleExecTrailer(machineID, trailer)
+		h.HandleExecResult(machineID, outcome)
 	}
 	return nil
 }
@@ -163,16 +176,16 @@ func (s *Server) handleLogChunk(chunk *agentv1.LogChunk, machineID string) error
 	return nil
 }
 
-// handleLogTrailer processes log streaming completion trailers.
-func (s *Server) handleLogTrailer(trailer *agentv1.LogTrailer, machineID string) error {
-	s.logger.Info("log trailer",
+// handleLogResult processes log streaming completion outcomes.
+func (s *Server) handleLogResult(outcome *agentv1.LogResult, machineID string) error {
+	s.logger.Info("log outcome",
 		"machine", machineID,
-		"request_id", trailer.GetRequestId(),
-		"bytes_sent", trailer.GetBytesSent(),
-		"reason", trailer.GetEndedReason(),
+		"request_id", outcome.GetRequestId(),
+		"bytes_sent", outcome.GetBytesSent(),
+		"reason", outcome.GetEndedReason(),
 	)
 	if h := s.getHandler(); h != nil {
-		h.HandleLogTrailer(machineID, trailer)
+		h.HandleLogResult(machineID, outcome)
 	}
 	return nil
 }

@@ -144,57 +144,24 @@ func (s *Server) preRegisterConnection(machineID string, peerAddr string, sendCh
 		lastStatusAt: time.Time{},
 	}
 
+	s.queueStatusUpdate(machineID, newPendingMachineStatus())
 	s.logger.Info("agent registered", "machine", machineID, "peer", peerAddr)
 }
 
-// updateConnectionStatus updates the agent's status information when a Status message is received.
-// This serves as the heartbeat mechanism.
-func (s *Server) updateConnectionStatus(machineID string, statusMsg *agentv1.Status) {
-	if statusMsg == nil {
-		return
-	}
-
+// Only the owning stream may mark this machine offline.
+func (s *Server) unregisterIfOwner(machineID string, sendCh chan *agentv1.LinkMsg) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	conn, ok := s.agents[machineID]
-	if !ok {
-		// This shouldn't happen since we pre-register, but handle it gracefully
-		s.logger.Warn("received status for unregistered agent", "machine", machineID)
+	conn := s.agents[machineID]
+	if conn == nil || conn.sendCh != sendCh {
 		return
 	}
-
-	conn.lastStatus = statusMsg
-	conn.lastStatusAt = time.Now()
-}
-
-// unregisterIfOwner only unregisters the agent if the provided sendCh matches
-// the currently registered connection. It returns the last reported status and
-// heartbeat timestamp when the unregister succeeds so callers can react (e.g.,
-// by updating the Machine CR status).
-func (s *Server) unregisterIfOwner(machineID string, sendCh chan *agentv1.LinkMsg) (*agentv1.Status, time.Time, bool) {
-	if machineID == "" {
-		return nil, time.Time{}, false
+	if conn.cancel != nil {
+		conn.cancel()
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	conn, ok := s.agents[machineID]
-	if ok && conn.sendCh == sendCh {
-		// This stream still owns the connection - safe to unregister
-		if conn.cancel != nil {
-			conn.cancel()
-		}
-		delete(s.agents, machineID)
-		s.logger.Info("agent unregistered", "machine", machineID)
-		return conn.lastStatus, conn.lastStatusAt, true
-	} else if ok {
-		// Connection has been replaced by a newer stream
-		s.logger.Debug("skipping unregister - connection replaced", "machine", machineID)
-	}
-
-	return nil, time.Time{}, false
+	delete(s.agents, machineID)
+	s.queueStatusUpdate(machineID, newOfflineMachineStatus(conn.lastStatus, conn.lastStatusAt))
+	s.logger.Info("agent unregistered", "machine", machineID)
 }
 
 // unregister removes an agent from the registry (used for forced cleanup)
