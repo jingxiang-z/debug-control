@@ -49,7 +49,7 @@ class ChartTest(unittest.TestCase):
         one(docs, "CustomResourceDefinition", "machines.sreplane.io")
         self.assertEqual(one(docs, "Service", "sreplane")["spec"]["type"], "ClusterIP")
 
-    def test_inventory_http_service_stays_internal(self):
+    def test_operator_http_service_stays_internal(self):
         docs = render("--set", "service.type=NodePort,httpService.port=9080")
         app = one(docs, "Deployment")["spec"]["template"]["spec"]["containers"][0]
         self.assertIn("-http-listen=:8080", app["args"])

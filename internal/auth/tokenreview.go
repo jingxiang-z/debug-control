@@ -6,15 +6,8 @@ import (
 	"log/slog"
 	"strings"
 
-	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
-
 	authv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/status"
 )
 
 // TokenReviewClient describes the subset of Kubernetes Authentication API used for TokenReviews.
@@ -110,74 +103,6 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// UnaryServerInterceptor authenticates CLI unary RPCs.
-func UnaryServerInterceptor(authenticator Authenticator) grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
-		if authenticator == nil || !requiresAuth(info.FullMethod) {
-			return handler(ctx, req)
-		}
-
-		authCtx, err := authenticateContext(ctx, authenticator)
-		if err != nil {
-			return nil, err
-		}
-		return handler(authCtx, req)
-	}
-}
-
-// StreamServerInterceptor authenticates CLI streaming RPCs.
-func StreamServerInterceptor(authenticator Authenticator) grpc.StreamServerInterceptor {
-	return func(srv interface{}, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-		if authenticator == nil || !requiresAuth(info.FullMethod) {
-			return handler(srv, stream)
-		}
-
-		authCtx, err := authenticateContext(stream.Context(), authenticator)
-		if err != nil {
-			return err
-		}
-		wrapped := &contextualServerStream{
-			ServerStream: stream,
-			ctx:          authCtx,
-		}
-		return handler(srv, wrapped)
-	}
-}
-
-func authenticateContext(ctx context.Context, authenticator Authenticator) (context.Context, error) {
-	token, err := bearerTokenFromContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	claims, err := authenticator.Authenticate(ctx, token)
-	// Preserve the operator gRPC authentication status on review failures.
-	if err == ErrUnauthenticated || err == ErrReviewUnavailable {
-		return nil, status.Error(codes.Unauthenticated, err.Error())
-	}
-	if err != nil {
-		return nil, err
-	}
-	return WithClaims(ctx, claims), nil
-}
-
-func bearerTokenFromContext(ctx context.Context) (string, error) {
-	md, ok := metadata.FromIncomingContext(ctx)
-	if !ok {
-		return nilTokenError("missing metadata")
-	}
-	values := md.Get("authorization")
-	if len(values) == 0 {
-		return nilTokenError("authorization header missing")
-	}
-	for _, val := range values {
-		token, err := ParseBearer(val)
-		if err == nil {
-			return token, nil
-		}
-	}
-	return nilTokenError("bearer token not found")
-}
-
 // ParseBearer extracts a token from a bearer authorization header.
 func ParseBearer(header string) (string, error) {
 	header = strings.TrimSpace(header)
@@ -196,21 +121,4 @@ func ParseBearer(header string) (string, error) {
 		return "", fmt.Errorf("bearer token missing")
 	}
 	return token, nil
-}
-
-func nilTokenError(reason string) (string, error) {
-	return "", status.Errorf(codes.Unauthenticated, "invalid bearer token: %s", reason)
-}
-
-func requiresAuth(fullMethod string) bool {
-	return strings.HasPrefix(fullMethod, "/"+apiv1.OperatorService_ServiceDesc.ServiceName+"/")
-}
-
-type contextualServerStream struct {
-	grpc.ServerStream
-	ctx context.Context
-}
-
-func (w *contextualServerStream) Context() context.Context {
-	return w.ctx
 }

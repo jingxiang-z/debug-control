@@ -12,16 +12,15 @@ import (
 	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/dispatcher"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 	v1 "github.com/jingxiang-z/sreplane/pkg/client/v1"
-	agent "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	common "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 	authz "k8s.io/api/authorization/v1"
 )
 
 type testSession struct {
 	ctx        context.Context
 	disconnect context.CancelFunc
-	sent       chan *agent.LinkMsg
+	sent       chan *agentv1.LinkMsg
 	exec       chan auditlog.ExecRecord
 	logs       chan auditlog.LogRecord
 	*dispatcher.Dispatcher
@@ -29,7 +28,7 @@ type testSession struct {
 
 func (a *testSession) Session(machine string) (agentserver.Session, error) { return a, nil }
 func (a *testSession) Context() context.Context                            { return a.ctx }
-func (a *testSession) Send(_ context.Context, m *agent.LinkMsg) error      { a.sent <- m; return nil }
+func (a *testSession) Send(_ context.Context, m *agentv1.LinkMsg) error    { a.sent <- m; return nil }
 func (a *testSession) RecordExec(_ context.Context, r auditlog.ExecRecord) error {
 	a.exec <- r
 	return nil
@@ -42,7 +41,7 @@ func (a *testSession) RecordLog(_ context.Context, r auditlog.LogRecord) error {
 func operations(t *testing.T, permission string) (*testSession, *v1.Client) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	a := &testSession{ctx: ctx, disconnect: cancel, sent: make(chan *agent.LinkMsg, 10), exec: make(chan auditlog.ExecRecord, 4), logs: make(chan auditlog.LogRecord, 4)}
+	a := &testSession{ctx: ctx, disconnect: cancel, sent: make(chan *agentv1.LinkMsg, 10), exec: make(chan auditlog.ExecRecord, 4), logs: make(chan auditlog.LogRecord, 4)}
 	a.Dispatcher = dispatcher.New(dispatcher.Config{AgentSender: a, AuditSink: a})
 	token, err := auth.NewTokenReviewAuthenticator(auth.TokenReviewConfig{Client: tokens{}})
 	if err != nil {
@@ -110,11 +109,11 @@ func TestExecStream(t *testing.T) {
 	_, err = c.Exec(t.Context(), id, opts)
 	checkHTTP(t, err, 409)
 	// Read binary output before letting the agent finish.
-	a.HandleExecChunk(id, &common.ExecChunk{RequestId: "op-1", Seq: 3, Data: []byte{0, 255}, Stream: common.ExecStream_STDERR})
+	a.HandleExecChunk(id, &agentv1.ExecChunk{RequestId: "op-1", Seq: 3, Data: []byte{0, 255}, Stream: agentv1.ExecStream_STDERR})
 	if ch := nextEvent(t, s); ch.Seq != 3 || ch.Stream != "stderr" || string(ch.Data) != "\x00\xff" {
 		t.Fatal(ch)
 	}
-	a.HandleExecTrailer(id, &common.ExecTrailer{RequestId: "op-1", Note: "failed", ExitCode: 7, BytesStderr: 2})
+	a.HandleExecTrailer(id, &agentv1.ExecTrailer{RequestId: "op-1", Note: "failed", ExitCode: 7, BytesStderr: 2})
 	r := nextEvent(t, s).Completed
 	if r == nil || r.Reason != "exited" || *r.ExitCode != 7 || r.BytesStderr != 2 {
 		t.Fatal(r)
@@ -149,7 +148,7 @@ func TestFollowCancel(t *testing.T) {
 	if receive(t, a.sent).GetCancelReq().RequestId != op {
 		t.Fatal("wrong cancellation")
 	}
-	a.HandleLogTrailer(id, &common.LogTrailer{RequestId: op, EndedReason: "canceled"})
+	a.HandleLogTrailer(id, &agentv1.LogTrailer{RequestId: op, EndedReason: "canceled"})
 	if r := nextEvent(t, s).Completed; r == nil || r.Reason != "canceled" {
 		t.Fatal(r)
 	}
@@ -175,13 +174,13 @@ func TestDisconnectAndRejection(t *testing.T) {
 			if receive(t, a.sent).GetCancelReq().RequestId != op {
 				t.Fatal("missing cancel")
 			}
-			a.HandleLogTrailer(id, &common.LogTrailer{RequestId: op, EndedReason: "canceled"})
+			a.HandleLogTrailer(id, &agentv1.LogTrailer{RequestId: op, EndedReason: "canceled"})
 			if rec := receive(t, a.logs); rec.RequestID != op {
 				t.Fatal(rec)
 			}
 			continue
 		case "reject":
-			a.HandleAgentAck(id, &common.Ack{RequestId: op, Ok: false})
+			a.HandleAgentAck(id, &agentv1.Ack{RequestId: op, Ok: false})
 		case "disconnect":
 			a.disconnect()
 		}
@@ -201,7 +200,7 @@ func TestExecSurvivesDisconnect(t *testing.T) {
 	op := nextEvent(t, s).OperationID
 	receive(t, a.sent)
 	s.Close()
-	a.HandleExecTrailer(id, &common.ExecTrailer{RequestId: op, Note: "ok"})
+	a.HandleExecTrailer(id, &agentv1.ExecTrailer{RequestId: op, Note: "ok"})
 	if rec := receive(t, a.exec); rec.RequestID != op || rec.Result != "ok" || len(a.sent) != 0 {
 		t.Fatal(rec)
 	}
@@ -234,7 +233,7 @@ func TestEmptyLogCompletion(t *testing.T) {
 	}
 	defer s.Close()
 	op := nextEvent(t, s).OperationID
-	a.HandleLogTrailer(id, &common.LogTrailer{RequestId: op, EndedReason: "eof"})
+	a.HandleLogTrailer(id, &agentv1.LogTrailer{RequestId: op, EndedReason: "eof"})
 	if r := nextEvent(t, s).Completed; r == nil || r.Reason != "eof" || r.BytesSent != 0 {
 		t.Fatal(r)
 	}
@@ -249,4 +248,28 @@ func TestInvalidOperations(t *testing.T) {
 	if len(a.sent) > 0 {
 		t.Fatal("invalid operation reached agent")
 	}
+}
+
+func TestDisconnectedAgentReturnsNotFound(t *testing.T) {
+	agents := agentserver.New(agentserver.Config{})
+	defer agents.Shutdown()
+	a, err := auth.NewTokenReviewAuthenticator(auth.TokenReviewConfig{Client: tokens{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(Config{
+		Authenticator: a,
+		Reviewer: reviewFunc(func(authz.SubjectAccessReviewSpec) authz.SubjectAccessReviewStatus {
+			return authz.SubjectAccessReviewStatus{Allowed: true}
+		}),
+		Dispatcher: dispatcher.New(dispatcher.Config{AgentSender: agents}),
+	})
+	ts := httptest.NewServer(h)
+	defer ts.Close()
+	c, err := v1.NewClient(ts.URL, v1.WithToken("valid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Logs(t.Context(), id, v1.LogOptions{JournalUnit: "demo"})
+	checkHTTP(t, err, 404)
 }

@@ -9,8 +9,7 @@ import (
 	"time"
 
 	"github.com/jingxiang-z/sreplane/internal/agent/logs"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 // setupLogHandlerTest creates a log handler for testing
@@ -288,7 +287,7 @@ func TestLogHandler_CancelLog(t *testing.T) {
 	}
 
 	// Wait for trailer - it should arrive shortly after cancellation
-	var trailer *commonv1.LogTrailer
+	var trailer *agentv1.LogTrailer
 	timeout := time.After(3 * time.Second)
 	messageCount := 0
 	for trailer == nil {
@@ -364,7 +363,7 @@ func newStubFileTailer() *stubFileTailer {
 	}
 }
 
-func (s *stubFileTailer) TailFile(ctx context.Context, req *agentv1.LogReq, chunkSender func(*commonv1.LogChunk)) (*logs.LogResult, error) {
+func (s *stubFileTailer) TailFile(ctx context.Context, req *agentv1.LogReq, chunkSender func(*agentv1.LogChunk)) (*logs.LogResult, error) {
 	close(s.started)
 	<-ctx.Done()
 	now := time.Now().UnixMilli()
@@ -376,7 +375,7 @@ func (s *stubFileTailer) TailFile(ctx context.Context, req *agentv1.LogReq, chun
 	}, ctx.Err()
 }
 
-func findAck(t *testing.T, messages []*agentv1.LinkMsg, requestID string) *commonv1.Ack {
+func findAck(t *testing.T, messages []*agentv1.LinkMsg, requestID string) *agentv1.Ack {
 	for _, msg := range messages {
 		if ack := msg.GetAck(); ack != nil && ack.RequestId == requestID {
 			return ack
@@ -386,8 +385,8 @@ func findAck(t *testing.T, messages []*agentv1.LinkMsg, requestID string) *commo
 	return nil
 }
 
-func findLogChunks(messages []*agentv1.LinkMsg, requestID string) []*commonv1.LogChunk {
-	var chunks []*commonv1.LogChunk
+func findLogChunks(messages []*agentv1.LinkMsg, requestID string) []*agentv1.LogChunk {
+	var chunks []*agentv1.LogChunk
 	for _, msg := range messages {
 		if chunk := msg.GetLogChunk(); chunk != nil && chunk.RequestId == requestID {
 			chunks = append(chunks, chunk)
@@ -396,7 +395,7 @@ func findLogChunks(messages []*agentv1.LinkMsg, requestID string) []*commonv1.Lo
 	return chunks
 }
 
-func findLogTrailer(t *testing.T, messages []*agentv1.LinkMsg, requestID string) *commonv1.LogTrailer {
+func findLogTrailer(t *testing.T, messages []*agentv1.LinkMsg, requestID string) *agentv1.LogTrailer {
 	for _, msg := range messages {
 		if trailer := msg.GetLogTrailer(); trailer != nil && trailer.RequestId == requestID {
 			return trailer

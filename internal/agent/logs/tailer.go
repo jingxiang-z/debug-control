@@ -12,8 +12,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	aglimiter "github.com/jingxiang-z/sreplane/internal/agent/limiter"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 var fsnotifyNewWatcher = fsnotify.NewWatcher
@@ -44,7 +43,7 @@ type LogResult struct {
 func (t *FileTailer) TailFile(
 	ctx context.Context,
 	req *agentv1.LogReq,
-	chunkSender func(*commonv1.LogChunk),
+	chunkSender func(*agentv1.LogChunk),
 ) (*LogResult, error) {
 	startTime := time.Now()
 	filePath := req.GetFilePath()
@@ -187,7 +186,7 @@ func (t *FileTailer) streamFile(
 	sizeLimiter *aglimiter.SizeLimiter,
 	timeoutWatcher *TimeoutWatcher,
 	rateLimiter *aglimiter.RateLimiter,
-	chunkSender func(*commonv1.LogChunk),
+	chunkSender func(*agentv1.LogChunk),
 ) string {
 	scanner := bufio.NewScanner(file)
 	// Read existing content
@@ -238,7 +237,7 @@ func (t *FileTailer) followFile(
 	sizeLimiter *aglimiter.SizeLimiter,
 	timeoutWatcher *TimeoutWatcher,
 	rateLimiter *aglimiter.RateLimiter,
-	chunkSender func(*commonv1.LogChunk),
+	chunkSender func(*agentv1.LogChunk),
 ) string {
 	watcher, err := fsnotifyNewWatcher()
 	if err != nil {
@@ -399,7 +398,7 @@ func (t *FileTailer) sendLine(
 	seq *uint64,
 	sizeLimiter *aglimiter.SizeLimiter,
 	rateLimiter *aglimiter.RateLimiter,
-	chunkSender func(*commonv1.LogChunk),
+	chunkSender func(*agentv1.LogChunk),
 ) error {
 	data := []byte(line)
 
@@ -425,7 +424,7 @@ func (t *FileTailer) sendLine(
 	}
 
 	// Send chunk
-	chunk := &commonv1.LogChunk{
+	chunk := &agentv1.LogChunk{
 		RequestId: req.GetRequestId(),
 		Data:      data,
 		Seq:       *seq,

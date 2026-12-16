@@ -24,21 +24,17 @@ type LogRequest struct {
 }
 
 type ExecChunk struct {
-	OperationID string
-	Stream      string
-	Data        []byte
-	Seq         uint64
+	Stream string
+	Data   []byte
+	Seq    uint64
 }
 
 type ExecResult struct {
 	OperationID     string
 	ExitCode        int32
 	Note            string
-	ResolvedPath    string
 	BytesStdout     uint64
 	BytesStderr     uint64
-	Sha256StdoutHex string
-	Sha256StderrHex string
 	TruncatedStdout bool
 	TruncatedStderr bool
 	StartUnixMs     int64
@@ -46,9 +42,8 @@ type ExecResult struct {
 }
 
 type LogChunk struct {
-	OperationID string
-	Data        []byte
-	Seq         uint64
+	Data []byte
+	Seq  uint64
 }
 
 type LogResult struct {

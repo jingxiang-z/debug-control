@@ -5,8 +5,7 @@ import (
 	"time"
 
 	srev1 "github.com/jingxiang-z/sreplane/api/v1"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -95,7 +94,7 @@ func mapHealthToPhase(health string) string {
 }
 
 // handleAck processes acknowledgment messages from agents.
-func (s *Server) handleAck(ack *commonv1.Ack, machineID string) error {
+func (s *Server) handleAck(ack *agentv1.Ack, machineID string) error {
 	s.logger.Debug("ack received",
 		"machine", machineID,
 		"request_id", ack.GetRequestId(),
@@ -109,7 +108,7 @@ func (s *Server) handleAck(ack *commonv1.Ack, machineID string) error {
 }
 
 // handleCtrlError processes error messages from agents.
-func (s *Server) handleCtrlError(ctrlErr *commonv1.CtrlError, machineID string) error {
+func (s *Server) handleCtrlError(ctrlErr *agentv1.CtrlError, machineID string) error {
 	s.logger.Warn("agent reported error",
 		"machine", machineID,
 		"code", ctrlErr.GetCode().String(),
@@ -122,7 +121,7 @@ func (s *Server) handleCtrlError(ctrlErr *commonv1.CtrlError, machineID string) 
 }
 
 // handleExecChunk processes command execution output chunks.
-func (s *Server) handleExecChunk(chunk *commonv1.ExecChunk, machineID string) error {
+func (s *Server) handleExecChunk(chunk *agentv1.ExecChunk, machineID string) error {
 	s.logger.Debug("exec chunk",
 		"machine", machineID,
 		"request_id", chunk.GetRequestId(),
@@ -137,7 +136,7 @@ func (s *Server) handleExecChunk(chunk *commonv1.ExecChunk, machineID string) er
 }
 
 // handleExecTrailer processes command execution completion trailers.
-func (s *Server) handleExecTrailer(trailer *commonv1.ExecTrailer, machineID string) error {
+func (s *Server) handleExecTrailer(trailer *agentv1.ExecTrailer, machineID string) error {
 	s.logger.Info("exec trailer",
 		"machine", machineID,
 		"request_id", trailer.GetRequestId(),
@@ -151,7 +150,7 @@ func (s *Server) handleExecTrailer(trailer *commonv1.ExecTrailer, machineID stri
 }
 
 // handleLogChunk processes log streaming chunks.
-func (s *Server) handleLogChunk(chunk *commonv1.LogChunk, machineID string) error {
+func (s *Server) handleLogChunk(chunk *agentv1.LogChunk, machineID string) error {
 	s.logger.Debug("log chunk",
 		"machine", machineID,
 		"request_id", chunk.GetRequestId(),
@@ -165,7 +164,7 @@ func (s *Server) handleLogChunk(chunk *commonv1.LogChunk, machineID string) erro
 }
 
 // handleLogTrailer processes log streaming completion trailers.
-func (s *Server) handleLogTrailer(trailer *commonv1.LogTrailer, machineID string) error {
+func (s *Server) handleLogTrailer(trailer *agentv1.LogTrailer, machineID string) error {
 	s.logger.Info("log trailer",
 		"machine", machineID,
 		"request_id", trailer.GetRequestId(),

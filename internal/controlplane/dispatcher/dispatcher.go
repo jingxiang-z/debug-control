@@ -2,6 +2,8 @@ package dispatcher
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"strings"
@@ -11,10 +13,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
+)
+
+var (
+	ErrInvalidOperation = errors.New("invalid operation")
+	ErrAlreadyActive    = errors.New("operation ID already active")
+	ErrRejected         = errors.New("agent rejected operation")
+	ErrInterrupted      = errors.New("operation interrupted")
+	ErrNotConnected     = agentserver.ErrNotConnected
 )
 
 // AgentSender is implemented by types that can send messages to connected agents.
@@ -125,10 +132,10 @@ func bounded[T uint32 | uint64](requested, maximum T) T {
 // DispatchExec sends an Exec request to the target agent and returns a handle for streaming responses.
 func (d *Dispatcher) DispatchExec(ctx context.Context, req *ExecRequest, meta DispatchMetadata) (*StreamHandle, error) {
 	if req.MachineID == "" {
-		return nil, status.Error(codes.InvalidArgument, "machine_id is required")
+		return nil, fmt.Errorf("%w: machine_id is required", ErrInvalidOperation)
 	}
 	if req.Command == "" {
-		return nil, status.Error(codes.InvalidArgument, "command is required")
+		return nil, fmt.Errorf("%w: command is required", ErrInvalidOperation)
 	}
 
 	requestID := req.OperationID
@@ -136,10 +143,7 @@ func (d *Dispatcher) DispatchExec(ctx context.Context, req *ExecRequest, meta Di
 		requestID = uuid.NewString()
 	}
 
-	actor := strings.TrimSpace(meta.Actor)
-	if actor == "" {
-		actor = actorFromContext(ctx)
-	}
+	actor := nonEmpty(strings.TrimSpace(meta.Actor), auditActorUnknown)
 
 	auditMeta := auditMetadata{
 		actor:   actor,
@@ -172,16 +176,16 @@ func (d *Dispatcher) DispatchExec(ctx context.Context, req *ExecRequest, meta Di
 // DispatchLogs sends a Logs request to the target agent and returns a streaming handle.
 func (d *Dispatcher) DispatchLogs(ctx context.Context, req *LogRequest, meta DispatchMetadata) (*StreamHandle, error) {
 	if req.MachineID == "" {
-		return nil, status.Error(codes.InvalidArgument, "machine_id is required")
+		return nil, fmt.Errorf("%w: machine_id is required", ErrInvalidOperation)
 	}
 
 	hasFile := req.FilePath != ""
 	hasJournal := req.JournalUnit != ""
 	if !hasFile && !hasJournal {
-		return nil, status.Error(codes.InvalidArgument, "either file_path or journal_unit must be specified")
+		return nil, fmt.Errorf("%w: either file_path or journal_unit must be specified", ErrInvalidOperation)
 	}
 	if hasFile && hasJournal {
-		return nil, status.Error(codes.InvalidArgument, "file_path and journal_unit are mutually exclusive")
+		return nil, fmt.Errorf("%w: file_path and journal_unit are mutually exclusive", ErrInvalidOperation)
 	}
 
 	requestID := req.OperationID
@@ -196,10 +200,7 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *LogRequest, meta Dis
 		source = "journal:" + req.JournalUnit
 	}
 
-	actor := strings.TrimSpace(meta.Actor)
-	if actor == "" {
-		actor = actorFromContext(ctx)
-	}
+	actor := nonEmpty(strings.TrimSpace(meta.Actor), auditActorUnknown)
 
 	auditMeta := auditMetadata{
 		actor:     actor,
@@ -247,7 +248,7 @@ func (d *Dispatcher) send(ctx context.Context, id string, state *requestState, m
 	state.mu.Lock()
 	if d.getRequest(id) != state {
 		state.mu.Unlock()
-		return nil, status.Error(codes.Unavailable, "operation retired before dispatch")
+		return nil, ErrInterrupted
 	}
 	state.session = session
 	err = session.Send(ctx, msg)
@@ -258,18 +259,15 @@ func (d *Dispatcher) send(ctx context.Context, id string, state *requestState, m
 	}
 	lifetime, release := context.WithTimeout(session.Context(), operationLifetime)
 	stop := context.AfterFunc(lifetime, func() {
-		d.abort(id, state, status.Error(codes.Unavailable, "agent session or operation expired"))
+		d.abort(id, state, ErrInterrupted)
 	})
 	state.stop = func() { stop(); release() }
 	state.mu.Unlock()
 	return &StreamHandle{RequestID: id, Events: state.events, state: state}, nil
 }
 
-// Cancel forwards cancellation to the original session.
-func (d *Dispatcher) Cancel(id string) (bool, error) { return d.CancelBy(id, "") }
-
-// CancelBy records who requested cancellation when the agent session accepts it.
-func (d *Dispatcher) CancelBy(id, actor string) (bool, error) {
+// Cancel records who requested cancellation when the agent session accepts it.
+func (d *Dispatcher) Cancel(id, actor string) (bool, error) {
 	state := d.getRequest(id)
 	if state == nil {
 		return false, nil
@@ -309,24 +307,13 @@ func (d *Dispatcher) Detach(h *StreamHandle) {
 	}
 }
 
-// AbortRequest retires a local stream even if its consumer has stopped reading.
-// The error is best-effort when the event buffer is full.
-func (d *Dispatcher) AbortRequest(requestID string, err error) {
-	if err == nil {
-		err = status.Error(codes.Canceled, "request aborted")
-	}
-	if state := d.getRequest(requestID); state != nil {
-		d.abort(requestID, state, err)
-	}
-}
-
 func (d *Dispatcher) abort(requestID string, state *requestState, err error) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if d.getRequest(requestID) != state {
 		return
 	}
-	if status.Code(err) == codes.Unavailable {
+	if errors.Is(err, ErrInterrupted) {
 		d.recordFailure(requestID, state, "interrupted")
 	}
 	if err != nil && !state.detached {
@@ -343,7 +330,7 @@ func (d *Dispatcher) registerRequest(requestID, machineID string, kind requestKi
 	defer d.mu.Unlock()
 
 	if _, exists := d.requests[requestID]; exists {
-		return nil, status.Errorf(codes.AlreadyExists, "request %q already active", requestID)
+		return nil, ErrAlreadyActive
 	}
 
 	metadata.machine = machineID
@@ -390,7 +377,7 @@ func (d *Dispatcher) deliverEvent(requestID string, state *requestState, event *
 	}
 	if event.Err != nil {
 		result := "error"
-		if status.Code(event.Err) == codes.FailedPrecondition {
+		if errors.Is(event.Err, ErrRejected) {
 			result = "denied"
 		}
 		d.recordFailure(requestID, state, result)
@@ -443,39 +430,38 @@ func (d *Dispatcher) finishLocked(requestID string, state *requestState) {
 // --- agentserver.MessageHandler implementation ---
 
 // HandleAgentAck routes ACK/NACK responses.
-func (d *Dispatcher) HandleAgentAck(machineID string, ack *commonv1.Ack) {
+func (d *Dispatcher) HandleAgentAck(machineID string, ack *agentv1.Ack) {
 	if ack == nil {
 		return
 	}
 	if ack.GetOk() {
 		return
 	}
-	d.deliverAgentEvent(machineID, ack.GetRequestId(), Event{Err: status.Errorf(codes.FailedPrecondition, "agent %s rejected request: %s", machineID, ack.GetReason())})
+	d.deliverAgentEvent(machineID, ack.GetRequestId(), Event{Err: fmt.Errorf("%w: %s", ErrRejected, ack.GetReason())})
 }
 
 // HandleAgentCtrlError forwards control-plane level errors from the agent.
-func (d *Dispatcher) HandleAgentCtrlError(machineID string, ctrlErr *commonv1.CtrlError) {
+func (d *Dispatcher) HandleAgentCtrlError(machineID string, ctrlErr *agentv1.CtrlError) {
 	if ctrlErr == nil {
 		return
 	}
-	d.deliverAgentEvent(machineID, ctrlErr.GetRequestId(), Event{Err: status.Errorf(codes.Internal, "agent %s error: %s", machineID, ctrlErr.GetMessage())})
+	d.deliverAgentEvent(machineID, ctrlErr.GetRequestId(), Event{Err: fmt.Errorf("%w: %s", ErrInterrupted, ctrlErr.GetMessage())})
 }
 
 // HandleExecChunk streams execution output.
-func (d *Dispatcher) HandleExecChunk(machineID string, chunk *commonv1.ExecChunk) {
+func (d *Dispatcher) HandleExecChunk(machineID string, chunk *agentv1.ExecChunk) {
 	if chunk == nil {
 		return
 	}
 	d.deliverAgentEvent(machineID, chunk.GetRequestId(), Event{ExecChunk: &ExecChunk{
-		OperationID: chunk.RequestId,
-		Stream:      strings.ToLower(chunk.Stream.String()),
-		Data:        chunk.Data,
-		Seq:         chunk.Seq,
+		Stream: strings.ToLower(chunk.Stream.String()),
+		Data:   chunk.Data,
+		Seq:    chunk.Seq,
 	}})
 }
 
 // HandleExecTrailer streams execution completion and closes the request.
-func (d *Dispatcher) HandleExecTrailer(machineID string, trailer *commonv1.ExecTrailer) {
+func (d *Dispatcher) HandleExecTrailer(machineID string, trailer *agentv1.ExecTrailer) {
 	if trailer == nil {
 		return
 	}
@@ -483,11 +469,8 @@ func (d *Dispatcher) HandleExecTrailer(machineID string, trailer *commonv1.ExecT
 		OperationID:     trailer.RequestId,
 		ExitCode:        trailer.ExitCode,
 		Note:            trailer.Note,
-		ResolvedPath:    trailer.ResolvedPath,
 		BytesStdout:     trailer.BytesStdout,
 		BytesStderr:     trailer.BytesStderr,
-		Sha256StdoutHex: trailer.Sha256StdoutHex,
-		Sha256StderrHex: trailer.Sha256StderrHex,
 		TruncatedStdout: trailer.TruncatedStdout,
 		TruncatedStderr: trailer.TruncatedStderr,
 		StartUnixMs:     trailer.StartUnixMs,
@@ -496,15 +479,15 @@ func (d *Dispatcher) HandleExecTrailer(machineID string, trailer *commonv1.ExecT
 }
 
 // HandleLogChunk streams log data.
-func (d *Dispatcher) HandleLogChunk(machineID string, chunk *commonv1.LogChunk) {
+func (d *Dispatcher) HandleLogChunk(machineID string, chunk *agentv1.LogChunk) {
 	if chunk == nil {
 		return
 	}
-	d.deliverAgentEvent(machineID, chunk.GetRequestId(), Event{LogChunk: &LogChunk{OperationID: chunk.RequestId, Data: chunk.Data, Seq: chunk.Seq}})
+	d.deliverAgentEvent(machineID, chunk.GetRequestId(), Event{LogChunk: &LogChunk{Data: chunk.Data, Seq: chunk.Seq}})
 }
 
 // HandleLogTrailer streams log completion and closes the request.
-func (d *Dispatcher) HandleLogTrailer(machineID string, trailer *commonv1.LogTrailer) {
+func (d *Dispatcher) HandleLogTrailer(machineID string, trailer *agentv1.LogTrailer) {
 	if trailer == nil {
 		return
 	}
@@ -622,18 +605,6 @@ func (d *Dispatcher) persistAudit(write func(ctx context.Context) error, request
 		)
 	}
 }
-
-func actorFromContext(ctx context.Context) string {
-	if ctx == nil {
-		return auditActorUnknown
-	}
-	if actor, ok := ctx.Value(actorContextKey{}).(string); ok && actor != "" {
-		return actor
-	}
-	return auditActorUnknown
-}
-
-type actorContextKey struct{}
 
 func copyStrings(in []string) []string {
 	if len(in) == 0 {

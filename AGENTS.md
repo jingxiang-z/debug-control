@@ -10,7 +10,7 @@ relevant files in `docs/design/` before implementing it.
 - `internal/controlplane/`: operator API, agent streams, dispatcher, Kubernetes
   client, and PostgreSQL audits; `internal/auth/`: Kubernetes authentication.
 - `internal/agent/`: connection lifecycle, execution, logs, limits, and audit queue.
-- `api/v1/`: Kubernetes types; `proto/`: protobuf contracts; `pkg/proto/`: generated Go.
+- `api/v1/`: Kubernetes types; `proto/`: protobuf contracts; `internal/proto/`: generated Go.
 - `charts/sreplane/`: Helm chart, CRD, RBAC, and SQL migrations.
 - `dev/` and `scripts/dev.sh`: local Kind server, PostgreSQL, and Docker agents.
 

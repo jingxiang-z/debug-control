@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -10,8 +11,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jingxiang-z/sreplane/internal/auth"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/dispatcher"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -179,7 +178,7 @@ func (s server) cancelOperation(c *gin.Context) {
 		return
 	}
 	claims, _ := auth.ClaimsFromContext(c.Request.Context())
-	accepted, err := s.Dispatcher.CancelBy(id, claims.Actor())
+	accepted, err := s.Dispatcher.Cancel(id, claims.Actor())
 	if err != nil {
 		fail(c, 503, "unavailable", "agent unavailable")
 		return
@@ -193,12 +192,12 @@ func (s server) cancelOperation(c *gin.Context) {
 
 func (s server) stream(c *gin.Context, h *dispatcher.StreamHandle, err error) {
 	if err != nil {
-		switch status.Code(err) {
-		case codes.NotFound:
+		switch {
+		case errors.Is(err, dispatcher.ErrNotConnected):
 			fail(c, 404, "not_found", "agent not connected")
-		case codes.AlreadyExists:
+		case errors.Is(err, dispatcher.ErrAlreadyActive):
 			fail(c, 409, "already_exists", "operation ID already active")
-		case codes.InvalidArgument:
+		case errors.Is(err, dispatcher.ErrInvalidOperation):
 			fail(c, 400, "invalid_argument", "invalid operation")
 		default:
 			fail(c, 503, "unavailable", "agent unavailable")
@@ -224,7 +223,7 @@ func (s server) stream(c *gin.Context, h *dispatcher.StreamHandle, err error) {
 		case ev, ok := <-h.Events:
 			if !ok || ev.Err != nil {
 				code, message := "interrupted", "operation interrupted"
-				if status.Code(ev.Err) == codes.FailedPrecondition {
+				if errors.Is(ev.Err, dispatcher.ErrRejected) {
 					code, message = "rejected", "agent rejected the operation"
 				}
 				emit("error", gin.H{"code": code, "message": message})

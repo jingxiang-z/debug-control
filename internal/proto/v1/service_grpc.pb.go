@@ -2,7 +2,7 @@
 // versions:
 // - protoc-gen-go-grpc v1.6.2
 // - protoc             v7.37.0
-// source: agent/v1/service.proto
+// source: v1/service.proto
 
 package agentv1
 
@@ -26,9 +26,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// ======================================
-// Agent-facing backend service
-// ======================================
+// AgentService carries requests, heartbeats and results over one connection.
 type AgentServiceClient interface {
 	Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[LinkMsg, LinkMsg], error)
 }
@@ -58,9 +56,7 @@ type AgentService_StreamClient = grpc.BidiStreamingClient[LinkMsg, LinkMsg]
 // All implementations must embed UnimplementedAgentServiceServer
 // for forward compatibility.
 //
-// ======================================
-// Agent-facing backend service
-// ======================================
+// AgentService carries requests, heartbeats and results over one connection.
 type AgentServiceServer interface {
 	Stream(grpc.BidiStreamingServer[LinkMsg, LinkMsg]) error
 	mustEmbedUnimplementedAgentServiceServer()
@@ -119,5 +115,5 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 			ClientStreams: true,
 		},
 	},
-	Metadata: "agent/v1/service.proto",
+	Metadata: "v1/service.proto",
 }

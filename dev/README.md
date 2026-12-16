@@ -33,7 +33,7 @@ not modify your default kubeconfig or Docker configuration. The Kind cluster nam
 setup; start with a fresh cluster if you previously created one with the same name
 and different port mappings.
 
-The gRPC API is exposed at `127.0.0.1:18443` through a Kind port mapping and NodePort
+The agent gRPC listener is exposed at `127.0.0.1:18443` through a Kind port mapping and NodePort
 30443. Agent containers use Linux host networking to reach that address. There is
 no background port-forward process. PostgreSQL is only exposed inside the cluster.
 Keep the loopback-only binding: the current protocol is plaintext, and agents do
@@ -98,7 +98,7 @@ reachable from this machine.
 Run a live log stream with a chosen operation ID. Use Ctrl-C to request cancellation or run the second command from another terminal with the same environment.
 
 ```sh
-bin/srectl logs 00000000000000000000000000000001 --file /var/log/sred-demo/agent.log -f --operation-id demo-follow
+bin/srectl logs 00000000000000000000000000000001 --file /var/log/sred-demo/agent.log --tail 1 -f --operation-id demo-follow
 bin/srectl cancel demo-follow
 ```
 

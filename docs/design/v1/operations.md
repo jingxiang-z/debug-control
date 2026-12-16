@@ -21,7 +21,7 @@ ExecCommand and GetLogs each join a customer HTTP stream to an operation on a sh
 
 The gRPC session carries concurrent operations. Each result ends only the operation with the matching `request_id`. The session stays open for other operations and heartbeats. A negative acknowledgment rejects a request before execution. An accepted request produces zero or more chunks and exactly one result while connected, even when it produces no output.
 
-These are target protobuf message names. Preserve existing field numbers and wire types when renaming messages in the [agent envelope](../../../proto/agent/v1/service.proto) and [stream definitions](../../../proto/common/v1/stream.proto).
+These are target protobuf message names. Preserve existing field numbers and wire types when renaming messages in the [agent protocol](../../../proto/v1/service.proto).
 
 Route responses only to the matching session, request ID and operation. Use a bounded queue per request. Fail a stalled stream explicitly so a slow reader cannot block other requests or heartbeats. The Gin handler writes [named SSE events](api.md#streaming) with `c.SSEvent` and flushes each one. Translate a final outcome to `completed` and a rejection, control failure or operation failure to `error`. Emit at most one terminal event. An interruption without a result must never be reported as success.
 

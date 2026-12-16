@@ -8,8 +8,7 @@ import (
 	"testing"
 	"time"
 
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -174,10 +173,10 @@ func TestBidirectionalMessaging(t *testing.T) {
 	// Send an exec chunk response
 	execChunk := &agentv1.LinkMsg{
 		Kind: &agentv1.LinkMsg_ExecChunk{
-			ExecChunk: &commonv1.ExecChunk{
+			ExecChunk: &agentv1.ExecChunk{
 				RequestId: "req-123",
 				Seq:       1,
-				Stream:    commonv1.ExecStream_STDOUT,
+				Stream:    agentv1.ExecStream_STDOUT,
 				Data:      []byte("test output"),
 			},
 		},
@@ -363,10 +362,10 @@ func TestConcurrentSendReceive(t *testing.T) {
 		for i := 0; i < numMessages; i++ {
 			chunk := &agentv1.LinkMsg{
 				Kind: &agentv1.LinkMsg_ExecChunk{
-					ExecChunk: &commonv1.ExecChunk{
+					ExecChunk: &agentv1.ExecChunk{
 						RequestId: "req-concurrent",
 						Seq:       uint64(i),
-						Stream:    commonv1.ExecStream_STDOUT,
+						Stream:    agentv1.ExecStream_STDOUT,
 						Data:      []byte("data"),
 					},
 				},
@@ -648,7 +647,7 @@ func TestMessageHandlers(t *testing.T) {
 	t.Run("handleAck", func(t *testing.T) {
 		ackMsg := &agentv1.LinkMsg{
 			Kind: &agentv1.LinkMsg_Ack{
-				Ack: &commonv1.Ack{
+				Ack: &agentv1.Ack{
 					RequestId: "req-ack-1",
 					Ok:        true,
 					Reason:    "",
@@ -663,7 +662,7 @@ func TestMessageHandlers(t *testing.T) {
 	t.Run("handleAck NACK", func(t *testing.T) {
 		nackMsg := &agentv1.LinkMsg{
 			Kind: &agentv1.LinkMsg_Ack{
-				Ack: &commonv1.Ack{
+				Ack: &agentv1.Ack{
 					RequestId: "req-ack-2",
 					Ok:        false,
 					Reason:    "PERMISSION_DENIED",
@@ -677,9 +676,9 @@ func TestMessageHandlers(t *testing.T) {
 	t.Run("handleCtrlError", func(t *testing.T) {
 		errMsg := &agentv1.LinkMsg{
 			Kind: &agentv1.LinkMsg_Error{
-				Error: &commonv1.CtrlError{
+				Error: &agentv1.CtrlError{
 					RequestId: "req-err-1",
-					Code:      commonv1.CtrlErrorCode_BAD_REQUEST,
+					Code:      agentv1.CtrlErrorCode_BAD_REQUEST,
 					Message:   "invalid command",
 				},
 			},
@@ -691,7 +690,7 @@ func TestMessageHandlers(t *testing.T) {
 	t.Run("handleExecTrailer", func(t *testing.T) {
 		trailerMsg := &agentv1.LinkMsg{
 			Kind: &agentv1.LinkMsg_ExecTrailer{
-				ExecTrailer: &commonv1.ExecTrailer{
+				ExecTrailer: &agentv1.ExecTrailer{
 					RequestId:       "req-exec-1",
 					ExitCode:        0,
 					Note:            "completed",
@@ -710,7 +709,7 @@ func TestMessageHandlers(t *testing.T) {
 	t.Run("handleLogChunk", func(t *testing.T) {
 		logChunkMsg := &agentv1.LinkMsg{
 			Kind: &agentv1.LinkMsg_LogChunk{
-				LogChunk: &commonv1.LogChunk{
+				LogChunk: &agentv1.LogChunk{
 					RequestId: "req-log-1",
 					Seq:       1,
 					Data:      []byte("log line 1\nlog line 2\n"),
@@ -724,7 +723,7 @@ func TestMessageHandlers(t *testing.T) {
 	t.Run("handleLogTrailer", func(t *testing.T) {
 		logTrailerMsg := &agentv1.LinkMsg{
 			Kind: &agentv1.LinkMsg_LogTrailer{
-				LogTrailer: &commonv1.LogTrailer{
+				LogTrailer: &agentv1.LogTrailer{
 					RequestId:   "req-log-1",
 					BytesSent:   2048,
 					Truncated:   false,

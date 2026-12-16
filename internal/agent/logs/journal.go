@@ -8,8 +8,7 @@ import (
 
 	"github.com/coreos/go-systemd/v22/sdjournal"
 	aglimiter "github.com/jingxiang-z/sreplane/internal/agent/limiter"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 // JournalTailer streams logs from journald.
@@ -28,7 +27,7 @@ func NewJournalTailer(logger *slog.Logger) *JournalTailer {
 func (j *JournalTailer) TailJournal(
 	ctx context.Context,
 	req *agentv1.LogReq,
-	chunkSender func(*commonv1.LogChunk),
+	chunkSender func(*agentv1.LogChunk),
 ) (*LogResult, error) {
 	startTime := time.Now()
 	unit := req.GetJournalUnit()
@@ -284,7 +283,7 @@ func (j *JournalTailer) sendMessage(
 	seq *uint64,
 	sizeLimiter *aglimiter.SizeLimiter,
 	rateLimiter *aglimiter.RateLimiter,
-	chunkSender func(*commonv1.LogChunk),
+	chunkSender func(*agentv1.LogChunk),
 ) error {
 	data := []byte(message)
 
@@ -310,7 +309,7 @@ func (j *JournalTailer) sendMessage(
 	}
 
 	// Send chunk
-	chunk := &commonv1.LogChunk{
+	chunk := &agentv1.LogChunk{
 		RequestId: req.GetRequestId(),
 		Data:      data,
 		Seq:       *seq,

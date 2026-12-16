@@ -7,7 +7,7 @@ import (
 	"io"
 
 	aglimiter "github.com/jingxiang-z/sreplane/internal/agent/limiter"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 // StreamOutput reads from reader and sends chunks via callback.
@@ -16,9 +16,9 @@ func StreamOutput(
 	ctx context.Context,
 	reader io.Reader,
 	requestID string,
-	stream commonv1.ExecStream,
+	stream agentv1.ExecStream,
 	sizeLimiter *aglimiter.SizeLimiter,
-	chunkSender func(*commonv1.ExecChunk),
+	chunkSender func(*agentv1.ExecChunk),
 ) (totalBytes uint64, sha256Hex string, truncated bool, err error) {
 	hasher := sha256.New()
 	buf := make([]byte, 32*1024) // 32 KiB chunks
@@ -51,7 +51,7 @@ func StreamOutput(
 				if limitHit {
 					totalBytes += uint64(len(data))
 					hasher.Write(data)
-					chunk := &commonv1.ExecChunk{
+					chunk := &agentv1.ExecChunk{
 						RequestId: requestID,
 						Stream:    stream,
 						Data:      data,
@@ -67,7 +67,7 @@ func StreamOutput(
 			hasher.Write(data)
 
 			// Send chunk
-			chunk := &commonv1.ExecChunk{
+			chunk := &agentv1.ExecChunk{
 				RequestId: requestID,
 				Stream:    stream,
 				Data:      data,

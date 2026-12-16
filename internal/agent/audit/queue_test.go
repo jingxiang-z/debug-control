@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 func TestQueue_EnqueueDequeue(t *testing.T) {
@@ -26,7 +26,7 @@ func TestQueue_EnqueueDequeue(t *testing.T) {
 		record := &Record{
 			ID:   "test-id-" + string(rune('0'+i)),
 			Type: RecordTypeExec,
-			ExecTrailer: &commonv1.ExecTrailer{
+			ExecTrailer: &agentv1.ExecTrailer{
 				RequestId: "test-id-" + string(rune('0'+i)),
 				ExitCode:  0,
 			},
@@ -75,7 +75,7 @@ func TestQueue_Persistence(t *testing.T) {
 		record := &Record{
 			ID:   "persisted-" + string(rune('0'+i)),
 			Type: RecordTypeLog,
-			LogTrailer: &commonv1.LogTrailer{
+			LogTrailer: &agentv1.LogTrailer{
 				RequestId: "persisted-" + string(rune('0'+i)),
 				BytesSent: uint64(100 * i),
 			},
@@ -127,7 +127,7 @@ func TestQueue_MaxSize(t *testing.T) {
 		record := &Record{
 			ID:   "test-" + string(rune('0'+i)),
 			Type: RecordTypeExec,
-			ExecTrailer: &commonv1.ExecTrailer{
+			ExecTrailer: &agentv1.ExecTrailer{
 				RequestId: "test-" + string(rune('0'+i)),
 			},
 		}
@@ -167,7 +167,7 @@ func TestQueue_RetryUpload(t *testing.T) {
 	record := &Record{
 		ID:   "retry-test",
 		Type: RecordTypeExec,
-		ExecTrailer: &commonv1.ExecTrailer{
+		ExecTrailer: &agentv1.ExecTrailer{
 			RequestId: "retry-test",
 		},
 		Attempts: 2,
@@ -234,7 +234,7 @@ func TestQueue_PersistLockedError(t *testing.T) {
 	record := &Record{
 		ID:   "persist",
 		Type: RecordTypeExec,
-		ExecTrailer: &commonv1.ExecTrailer{
+		ExecTrailer: &agentv1.ExecTrailer{
 			RequestId: "persist",
 		},
 	}

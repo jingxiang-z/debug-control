@@ -11,8 +11,7 @@ import (
 	"time"
 
 	aglimiter "github.com/jingxiang-z/sreplane/internal/agent/limiter"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 // Executor executes commands pre-authorized by the control plane.
@@ -48,7 +47,7 @@ type ExecResult struct {
 func (e *Executor) Execute(
 	ctx context.Context,
 	req *agentv1.ExecReq,
-	chunkSender func(*commonv1.ExecChunk),
+	chunkSender func(*agentv1.ExecChunk),
 ) (*ExecResult, error) {
 	startTime := time.Now()
 	startUnixMs := startTime.UnixMilli()
@@ -220,7 +219,7 @@ func (e *Executor) Execute(
 			execCtx,
 			stdoutPipe,
 			req.GetRequestId(),
-			commonv1.ExecStream_STDOUT,
+			agentv1.ExecStream_STDOUT,
 			outputLimiter,
 			chunkSender,
 		)
@@ -237,7 +236,7 @@ func (e *Executor) Execute(
 			execCtx,
 			stderrPipe,
 			req.GetRequestId(),
-			commonv1.ExecStream_STDERR,
+			agentv1.ExecStream_STDERR,
 			outputLimiter,
 			chunkSender,
 		)

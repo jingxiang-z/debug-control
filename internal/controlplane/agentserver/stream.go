@@ -9,7 +9,7 @@ import (
 	"time"
 
 	srev1 "github.com/jingxiang-z/sreplane/api/v1"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"

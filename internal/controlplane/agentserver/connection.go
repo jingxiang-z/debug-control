@@ -2,12 +2,15 @@ package agentserver
 
 import (
 	"context"
+	"errors"
 	"time"
 
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+var ErrNotConnected = errors.New("agent not connected")
 
 // SendToAgent sends a message to a specific agent by machine name.
 // Returns an error if the agent is not connected or the send fails.
@@ -18,7 +21,7 @@ func (s *Server) SendToAgent(machine string, msg *agentv1.LinkMsg) error {
 
 	session, err := s.Session(machine)
 	if err != nil {
-		return err
+		return status.Errorf(codes.NotFound, "agent %q is not connected", machine)
 	}
 	return session.Send(context.Background(), msg)
 }
@@ -35,7 +38,7 @@ func (s *Server) Session(machine string) (Session, error) {
 	s.mu.RUnlock()
 
 	if !ok {
-		return nil, status.Errorf(codes.NotFound, "agent %q is not connected", machine)
+		return nil, ErrNotConnected
 	}
 
 	return conn, nil

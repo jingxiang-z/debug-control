@@ -8,8 +8,7 @@ import (
 	"time"
 
 	"github.com/jingxiang-z/sreplane/internal/agent/executor"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 // ExecHandler handles command execution requests.
@@ -96,7 +95,7 @@ func (h *ExecHandler) executeCommand(session, ctx context.Context, req *agentv1.
 	defer h.cleanupExec(requestID)
 
 	// Create chunk sender that wraps chunks in LinkMsg
-	chunkSender := func(chunk *commonv1.ExecChunk) {
+	chunkSender := func(chunk *agentv1.ExecChunk) {
 		msg := &agentv1.LinkMsg{
 			Kind: &agentv1.LinkMsg_ExecChunk{ExecChunk: chunk},
 		}
@@ -111,7 +110,7 @@ func (h *ExecHandler) executeCommand(session, ctx context.Context, req *agentv1.
 	result, err := h.executor.Execute(ctx, req, chunkSender)
 
 	// Build and send trailer
-	trailer := &commonv1.ExecTrailer{
+	trailer := &agentv1.ExecTrailer{
 		RequestId: requestID,
 	}
 
@@ -151,7 +150,7 @@ func (h *ExecHandler) executeCommand(session, ctx context.Context, req *agentv1.
 
 // sendAck sends an ACK or NACK message.
 func (h *ExecHandler) sendAck(requestID string, ok bool, reason string) error {
-	ack := &commonv1.Ack{
+	ack := &agentv1.Ack{
 		RequestId: requestID,
 		Ok:        ok,
 		Reason:    reason,

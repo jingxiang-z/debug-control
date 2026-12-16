@@ -14,20 +14,18 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jingxiang-z/sreplane/internal/auth"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
-	"github.com/jingxiang-z/sreplane/internal/controlplane/apiserver"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/dispatcher"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/httpapi"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 )
 
 func main() {
 	var (
-		listenAddr = flag.String("listen", ":8443", "gRPC listen address for agents and operators")
+		listenAddr = flag.String("listen", ":8443", "gRPC listen address for agents")
 		httpAddr   = flag.String("http-listen", "127.0.0.1:8080", "HTTP listen address for the REST API")
 		kubeconfig = flag.String("kubeconfig", "", "Path to kubeconfig file (defaults to in-cluster config or ~/.kube/config)")
 		auditDSN   = flag.String("audit-dsn", "postgres://postgres@localhost:5432/sreplane?sslmode=disable", "PostgreSQL DSN for audit log storage (empty to disable)")
@@ -82,15 +80,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	var serverOpts []grpc.ServerOption
-	if tokenAuthenticator != nil {
-		serverOpts = append(serverOpts,
-			grpc.UnaryInterceptor(auth.UnaryServerInterceptor(tokenAuthenticator)),
-			grpc.StreamInterceptor(auth.StreamServerInterceptor(tokenAuthenticator)),
-		)
-	}
-
-	grpcServer := grpc.NewServer(serverOpts...)
+	grpcServer := grpc.NewServer()
 	agentServer := agentserver.New(agentserver.Config{
 		Logger:        logger,
 		MachineClient: machineClient,
@@ -107,17 +97,7 @@ func main() {
 	dispatch := dispatcher.New(dispatchCfg)
 	agentServer.SetMessageHandler(dispatch)
 
-	reviewer := kubeClientset.AuthorizationV1().SubjectAccessReviews()
-	apiServer := apiserver.New(apiserver.Config{
-		Logger:        logger,
-		Dispatcher:    dispatch,
-		MachineClient: machineClient,
-		AuditStore:    auditStore,
-		Reviewer:      reviewer,
-	})
-
 	agentv1.RegisterAgentServiceServer(grpcServer, agentServer)
-	apiv1.RegisterOperatorServiceServer(grpcServer, apiServer)
 	reflection.Register(grpcServer)
 
 	listener, err := net.Listen("tcp", *listenAddr)
@@ -133,7 +113,12 @@ func main() {
 		os.Exit(1)
 	}
 	gin.SetMode(gin.ReleaseMode)
-	httpCfg := httpapi.Config{Dispatcher: dispatch, MachineClient: machineClient, Authenticator: tokenAuthenticator, Reviewer: reviewer}
+	httpCfg := httpapi.Config{
+		Dispatcher:    dispatch,
+		MachineClient: machineClient,
+		Authenticator: tokenAuthenticator,
+		Reviewer:      kubeClientset.AuthorizationV1().SubjectAccessReviews(),
+	}
 	if auditStore != nil {
 		httpCfg.AuditStore = auditStore
 	}

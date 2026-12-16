@@ -41,4 +41,4 @@ The [V1 requirements](../../requirements/v1.md#5-audit-collection--storage) set 
 
 When delivery of an `ExecResult` or `LogResult` fails, the agent queues the result on disk at `/var/lib/sred/audit.queue`. Report queue depth in heartbeats and retry with exponential backoff after [reconnection](agent.md#reconnection). Keep retries separate from live output.
 
-A successful gRPC send cannot confirm a PostgreSQL commit. Durable replay across backend restarts requires recoverable request metadata, duplicate detection and a persistence acknowledgment beyond the [agent protocol](../../../proto/agent/v1/service.proto). An operation ID alone cannot identify a duplicate because callers can reuse IDs after completion.
+A successful gRPC send cannot confirm a PostgreSQL commit. Durable replay across backend restarts requires recoverable request metadata, duplicate detection and a persistence acknowledgment beyond the [agent protocol](../../../proto/v1/service.proto). An operation ID alone cannot identify a duplicate because callers can reuse IDs after completion.

@@ -7,16 +7,15 @@ import (
 	"sync"
 
 	"github.com/jingxiang-z/sreplane/internal/agent/logs"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 type fileTailer interface {
-	TailFile(ctx context.Context, req *agentv1.LogReq, chunkSender func(*commonv1.LogChunk)) (*logs.LogResult, error)
+	TailFile(ctx context.Context, req *agentv1.LogReq, chunkSender func(*agentv1.LogChunk)) (*logs.LogResult, error)
 }
 
 type journalTailer interface {
-	TailJournal(ctx context.Context, req *agentv1.LogReq, chunkSender func(*commonv1.LogChunk)) (*logs.LogResult, error)
+	TailJournal(ctx context.Context, req *agentv1.LogReq, chunkSender func(*agentv1.LogChunk)) (*logs.LogResult, error)
 }
 
 // LogHandler handles log streaming requests.
@@ -108,7 +107,7 @@ func (h *LogHandler) streamLogs(session, ctx context.Context, req *agentv1.LogRe
 	defer h.cleanupLog(requestID)
 
 	// Create chunk sender that wraps chunks in LinkMsg
-	chunkSender := func(chunk *commonv1.LogChunk) {
+	chunkSender := func(chunk *agentv1.LogChunk) {
 		msg := &agentv1.LinkMsg{
 			Kind: &agentv1.LinkMsg_LogChunk{LogChunk: chunk},
 		}
@@ -130,7 +129,7 @@ func (h *LogHandler) streamLogs(session, ctx context.Context, req *agentv1.LogRe
 	}
 
 	// Build and send trailer
-	trailer := &commonv1.LogTrailer{
+	trailer := &agentv1.LogTrailer{
 		RequestId: requestID,
 	}
 
@@ -172,7 +171,7 @@ func (h *LogHandler) streamLogs(session, ctx context.Context, req *agentv1.LogRe
 
 // sendAck sends an ACK or NACK message.
 func (h *LogHandler) sendAck(requestID string, ok bool, reason string) error {
-	ack := &commonv1.Ack{
+	ack := &agentv1.Ack{
 		RequestId: requestID,
 		Ok:        ok,
 		Reason:    reason,

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 // runHeartbeatLoop periodically sends status/heartbeat messages to the control plane.

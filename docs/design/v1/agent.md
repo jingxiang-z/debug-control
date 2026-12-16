@@ -4,7 +4,7 @@ Run `sred` under a dedicated low-privilege account on each host, as a DaemonSet 
 
 ## Registration
 
-Each `sred` opens an outbound bidirectional gRPC stream to `sreplane`. Hosts need no inbound listener. The [AgentService contract](../../../proto/agent/v1/service.proto) defines the messages. Run `make proto` after schema changes.
+Each `sred` opens an outbound bidirectional gRPC stream to `sreplane`. Hosts need no inbound listener. The [AgentService contract](../../../proto/v1/service.proto) defines the messages. Run `make proto` after schema changes.
 
 Exchange a one-time bootstrap token for a time-limited client certificate. Use mutual TLS. The agent verifies the backend against its trusted CA. The backend checks the supplied machine ID against the authenticated certificate before registering a session. Use this ID as the Kubernetes Machine name and expose it as the machine’s [`id`](api.md#identifiers).
 

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 // RecordType indicates the type of audit record.
@@ -31,8 +31,8 @@ type Record struct {
 	LastAttempt int64      `json:"last_attempt"` // Unix milliseconds of last attempt
 
 	// Actual audit payload (one of these will be set)
-	ExecTrailer *commonv1.ExecTrailer `json:"exec_trailer,omitempty"`
-	LogTrailer  *commonv1.LogTrailer  `json:"log_trailer,omitempty"`
+	ExecTrailer *agentv1.ExecTrailer `json:"exec_trailer,omitempty"`
+	LogTrailer  *agentv1.LogTrailer  `json:"log_trailer,omitempty"`
 }
 
 // Queue manages local audit record queue with disk persistence.

@@ -9,7 +9,7 @@ import (
 
 	"github.com/jingxiang-z/sreplane/internal/agent/audit"
 	"github.com/jingxiang-z/sreplane/internal/agent/handlers"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"

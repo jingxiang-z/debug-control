@@ -9,8 +9,7 @@ import (
 	"testing"
 	"time"
 
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 type noopAuditLogger struct{}
@@ -57,7 +56,7 @@ func TestUploaderUploadBatchSuccess(t *testing.T) {
 	err := q.Enqueue(&Record{
 		ID:   "exec-1",
 		Type: RecordTypeExec,
-		ExecTrailer: &commonv1.ExecTrailer{
+		ExecTrailer: &agentv1.ExecTrailer{
 			RequestId: "exec-1",
 			ExitCode:  0,
 		},
@@ -104,7 +103,7 @@ func TestUploaderUploadBatchRetryAndRateLimit(t *testing.T) {
 	record := &Record{
 		ID:   "exec-retry",
 		Type: RecordTypeExec,
-		ExecTrailer: &commonv1.ExecTrailer{
+		ExecTrailer: &agentv1.ExecTrailer{
 			RequestId: "exec-retry",
 			ExitCode:  0,
 		},
@@ -204,7 +203,7 @@ func TestUploaderRecordToMessage(t *testing.T) {
 
 	execMsg := uploader.recordToMessage(&Record{
 		Type: RecordTypeExec,
-		ExecTrailer: &commonv1.ExecTrailer{
+		ExecTrailer: &agentv1.ExecTrailer{
 			RequestId: "exec-id",
 		},
 	})
@@ -214,7 +213,7 @@ func TestUploaderRecordToMessage(t *testing.T) {
 
 	logMsg := uploader.recordToMessage(&Record{
 		Type: RecordTypeLog,
-		LogTrailer: &commonv1.LogTrailer{
+		LogTrailer: &agentv1.LogTrailer{
 			RequestId: "log-id",
 		},
 	})
@@ -248,7 +247,7 @@ func TestUploaderStartUploadsAndStops(t *testing.T) {
 	if err := q.Enqueue(&Record{
 		ID:   "start-test",
 		Type: RecordTypeExec,
-		ExecTrailer: &commonv1.ExecTrailer{
+		ExecTrailer: &agentv1.ExecTrailer{
 			RequestId: "start-test",
 		},
 	}); err != nil {
@@ -316,10 +315,10 @@ func TestUploadBatchPreservesDelayedRecord(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q := newTestQueue(t)
-			delayed := &Record{ID: "delayed", Type: RecordTypeExec, ExecTrailer: &commonv1.ExecTrailer{RequestId: "delayed"}}
+			delayed := &Record{ID: "delayed", Type: RecordTypeExec, ExecTrailer: &agentv1.ExecTrailer{RequestId: "delayed"}}
 			ready := &Record{ID: "ready", Type: RecordTypeLog, Attempts: tc.attempts}
 			if !tc.invalid {
-				ready.LogTrailer = &commonv1.LogTrailer{RequestId: ready.ID}
+				ready.LogTrailer = &agentv1.LogTrailer{RequestId: ready.ID}
 			}
 			for _, r := range []*Record{delayed, ready} {
 				if err := q.Enqueue(r); err != nil {

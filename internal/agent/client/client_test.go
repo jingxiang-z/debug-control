@@ -15,8 +15,7 @@ import (
 	"time"
 
 	"github.com/jingxiang-z/sreplane/internal/agent/audit"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
@@ -365,10 +364,10 @@ func (m *mockStream) RecvMsg(interface{}) error    { return nil }
 
 func TestClientIsAuditTrailer(t *testing.T) {
 	c := &Client{}
-	if !c.isAuditTrailer(&agentv1.LinkMsg{Kind: &agentv1.LinkMsg_ExecTrailer{ExecTrailer: &commonv1.ExecTrailer{}}}) {
+	if !c.isAuditTrailer(&agentv1.LinkMsg{Kind: &agentv1.LinkMsg_ExecTrailer{ExecTrailer: &agentv1.ExecTrailer{}}}) {
 		t.Fatal("expected exec trailer to be detected as audit trailer")
 	}
-	if !c.isAuditTrailer(&agentv1.LinkMsg{Kind: &agentv1.LinkMsg_LogTrailer{LogTrailer: &commonv1.LogTrailer{}}}) {
+	if !c.isAuditTrailer(&agentv1.LinkMsg{Kind: &agentv1.LinkMsg_LogTrailer{LogTrailer: &agentv1.LogTrailer{}}}) {
 		t.Fatal("expected log trailer to be detected as audit trailer")
 	}
 	if c.isAuditTrailer(&agentv1.LinkMsg{Kind: &agentv1.LinkMsg_Status{Status: &agentv1.Status{}}}) {
@@ -381,7 +380,7 @@ func TestClientBufferAuditTrailer(t *testing.T) {
 
 	err := client.bufferAuditTrailer(&agentv1.LinkMsg{
 		Kind: &agentv1.LinkMsg_ExecTrailer{
-			ExecTrailer: &commonv1.ExecTrailer{RequestId: "exec-1"},
+			ExecTrailer: &agentv1.ExecTrailer{RequestId: "exec-1"},
 		},
 	})
 	if err != nil {
@@ -390,7 +389,7 @@ func TestClientBufferAuditTrailer(t *testing.T) {
 
 	err = client.bufferAuditTrailer(&agentv1.LinkMsg{
 		Kind: &agentv1.LinkMsg_LogTrailer{
-			LogTrailer: &commonv1.LogTrailer{RequestId: "log-1"},
+			LogTrailer: &agentv1.LogTrailer{RequestId: "log-1"},
 		},
 	})
 	if err != nil {
@@ -465,7 +464,7 @@ func TestClientSendHeartbeatReportsState(t *testing.T) {
 	if err := client.auditQueue.Enqueue(&audit.Record{
 		ID:   "hb",
 		Type: audit.RecordTypeExec,
-		ExecTrailer: &commonv1.ExecTrailer{
+		ExecTrailer: &agentv1.ExecTrailer{
 			RequestId: "hb",
 		},
 	}); err != nil {
@@ -534,7 +533,7 @@ func TestClientGetAuditQueueDepth(t *testing.T) {
 	if err := client.auditQueue.Enqueue(&audit.Record{
 		ID:   "depth-test",
 		Type: audit.RecordTypeLog,
-		LogTrailer: &commonv1.LogTrailer{
+		LogTrailer: &agentv1.LogTrailer{
 			RequestId: "depth-test",
 		},
 	}); err != nil {
@@ -558,7 +557,7 @@ func TestClientRunSendLoopBuffersAuditOnError(t *testing.T) {
 
 	execMsg := &agentv1.LinkMsg{
 		Kind: &agentv1.LinkMsg_ExecTrailer{
-			ExecTrailer: &commonv1.ExecTrailer{RequestId: "send-loop"},
+			ExecTrailer: &agentv1.ExecTrailer{RequestId: "send-loop"},
 		},
 	}
 

@@ -1,0 +1,145 @@
+syntax = "proto3";
+package agent.v1;
+
+option go_package = "github.com/jingxiang-z/sreplane/internal/proto/v1;agentv1";
+
+// AgentService carries requests, heartbeats and results over one connection.
+service AgentService {
+  rpc Stream(stream LinkMsg) returns (stream LinkMsg);
+}
+
+message LinkMsg {
+  oneof kind {
+    // Backend to agent
+    ExecReq exec_req = 1;
+    LogReq log_req = 2;
+    CancelReq cancel_req = 3;
+
+    // Agent to backend
+    Ack ack = 10;
+    Status status = 11;
+    CtrlError error = 12;
+
+    ExecChunk exec_chunk = 20;
+    ExecTrailer exec_trailer = 21;
+    LogChunk log_chunk = 22;
+    LogTrailer log_trailer = 23;
+  }
+}
+
+// Backend requests
+message ExecReq {
+  string request_id = 1;
+  string machine_id = 2;
+  string command = 3; // canonical name ("dmesg","ps")
+  repeated string args = 4; // argv (no shell)
+  uint32 timeout_sec = 5;
+  uint64 max_output_bytes = 6;
+  string actor = 7; // User identity (from TokenReview)
+  reserved 8;
+  reserved 9;
+}
+
+message LogReq {
+  string request_id = 1;
+  string machine_id = 2;
+  oneof source {
+    string file_path = 3; // absolute path
+    string journal_unit = 4; // journald unit
+  }
+  uint32 tail_lines = 5;
+  int64 since_unix_ms = 6;
+  bool follow = 7;
+  uint32 max_duration_s = 8;
+  uint64 max_bytes = 9;
+  uint64 max_rate_bytes_per_sec = 10; // rate limit for logs
+  string actor = 11; // User identity (from TokenReview)
+  reserved 12;
+  reserved 13;
+}
+
+message CancelReq { string request_id = 1; }
+
+// Agent status and control messages
+message Status {
+  string machine_id = 1; // systemd machine-id (32 hex chars)
+  string health = 2; // "HEALTHY" | "DEGRADED" | "UNHEALTHY"
+  uint32 uptime_s = 3;
+  uint32 audit_q = 4; // local flight-recorder backlog
+  string note = 5; // optional
+  string agent_version = 6; // reported in heartbeat
+}
+
+enum CtrlErrorCode {
+  CTRL_ERROR_CODE_UNSPECIFIED = 0;
+  BAD_REQUEST = 1;
+  UNAUTHORIZED = 2;
+  TRANSIENT = 3;
+  INTERNAL = 4;
+}
+
+message Ack {
+  string request_id = 1; // echoes Exec/Log/Cancel request_id
+  bool ok = 2; // false = NACK
+  string reason = 3; // "PERMISSION_DENIED" | "NOT_FOUND" | ...
+}
+
+message CtrlError {
+  string request_id = 1; // empty for link-level errors
+  CtrlErrorCode code = 2;
+  string message = 3; // human-readable
+}
+
+// Command and log output
+enum ExecStream {
+  EXEC_STREAM_UNSPECIFIED = 0;
+  STDOUT = 1;
+  STDERR = 2;
+}
+
+message ExecChunk {
+  string request_id = 1;
+  ExecStream stream = 2;
+  bytes data = 3;
+  uint64 seq = 4; // per-(request_id,stream)
+}
+
+// Trailer is the terminal event for an exec request_id.
+message ExecTrailer {
+  string request_id = 1;
+
+  // Result & provenance
+  int32 exit_code = 2;
+  string note = 3; // "timeout","canceled","killed_by_cap", etc.
+  reserved 4;
+  string resolved_path = 5; // absolute binary executed
+
+  // Integrity & accounting (hex-encoded SHA-256)
+  uint64 bytes_stdout = 6;
+  uint64 bytes_stderr = 7;
+  string sha256_stdout_hex = 8; // 64-char lowercase hex
+  string sha256_stderr_hex = 9;
+
+  bool truncated_stdout = 10;
+  bool truncated_stderr = 11;
+
+  int64 start_unix_ms = 12; // agent-side timing
+  int64 end_unix_ms = 13;
+}
+
+message LogChunk {
+  string request_id = 1;
+  bytes data = 2;
+  uint64 seq = 3;
+}
+
+// Terminal event for a log request_id.
+message LogTrailer {
+  string request_id = 1;
+  reserved 2;
+  uint64 bytes_sent = 3;
+  bool truncated = 4;
+  string ended_reason = 5; // "eof","canceled","timeout","cap_hit"
+  int64 start_unix_ms = 6;
+  int64 end_unix_ms = 7;
+}

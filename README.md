@@ -30,17 +30,17 @@ make test
 bin/srectl --help
 ```
 
-After editing [protobuf definitions](proto), use `make proto` with the tool versions in the [Makefile](Makefile).
+After editing the [agent protocol](proto/v1/service.proto), run `make proto` with the tool versions pinned in the [Makefile](Makefile). This regenerates the Go bindings in `internal/proto/v1`.
 
 The server uses Kubernetes TokenReview, SubjectAccessReview and the [Machine CRD](charts/sreplane/crds/machines.generated.yaml). See the [server Helm chart](charts/sreplane/README.md) for installation, RBAC and CRD generation.
 
 The Helm chart applies the [PostgreSQL audit migrations](charts/sreplane/files/migrations) automatically. When running the server directly with auditing enabled, apply them in numeric order first. Audit storage is enabled by default and can be disabled for local development with `-audit-dsn=""`.
 
-**Development only** — HTTP and gRPC are plaintext. Both operator APIs require Kubernetes bearer tokens. The agent stream does not yet authenticate machine identity. Keep the deployment isolated and use loopback for local access.
+**Development only** — HTTP and gRPC are plaintext. The REST API requires a Kubernetes bearer token. The agent stream does not yet authenticate machine identity. Keep the deployment isolated and use loopback for local access.
 
 ## REST API
 
-The HTTP listener defaults to `-http-listen=127.0.0.1:8080`. The [OpenAPI document](api/openapi/v1.yaml) covers all seven operations used by `srectl`. The gRPC listener (`-listen`) continues to serve agents and legacy operator clients.
+The HTTP listener defaults to `-http-listen=127.0.0.1:8080`. The [OpenAPI document](api/openapi/v1.yaml) covers all seven operations used by `srectl`. The gRPC listener (`-listen`) serves only the agent protocol. Clients that used the removed operator gRPC service must migrate to REST or the [Go SDK](pkg/client/v1).
 
 - `GET /api/v1/machines` accepts `labelSelector`, `q`, `pageSize` and `pageToken`. Page size defaults to 50 and is capped at 1000. The case-insensitive `q` filter matches IDs and label values within a Kubernetes page. Follow `nextPageToken` even when `items` is empty.
 - `GET /api/v1/machines/{id}` takes the full `id` from a list item. The server omits `lastSeen` until a heartbeat arrives.

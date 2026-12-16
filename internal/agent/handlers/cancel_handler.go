@@ -3,7 +3,7 @@ package handlers
 import (
 	"log/slog"
 
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 // CancelHandler handles cancellation requests.
@@ -25,7 +25,7 @@ func NewCancelHandler(execHandler *ExecHandler, logHandler *LogHandler, logger *
 // HandleCancelReq processes a cancellation request.
 func (h *CancelHandler) HandleCancelReq(req *agentv1.CancelReq) error {
 	requestID := req.GetRequestId()
-	
+
 	if requestID == "" {
 		h.logger.Warn("received cancel request with empty request_id")
 		return nil

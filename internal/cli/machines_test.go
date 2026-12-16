@@ -42,7 +42,6 @@ func TestInventoryCommands(t *testing.T) {
 		}
 	}))
 	defer ts.Close()
-	t.Setenv("SRECTL_SERVER", "invalid-grpc-address")
 	t.Setenv("SRECTL_API_URL", ts.URL)
 	t.Setenv("SRECTL_TOKEN", "demo")
 	t.Setenv("SRECTL_OUTPUT", "table")

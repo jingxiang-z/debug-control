@@ -8,8 +8,7 @@ import (
 
 	srev1 "github.com/jingxiang-z/sreplane/api/v1"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 	"google.golang.org/grpc/peer"
 )
 
@@ -40,12 +39,12 @@ type Config struct {
 
 // MessageHandler receives events emitted by connected agents.
 type MessageHandler interface {
-	HandleAgentAck(machineID string, ack *commonv1.Ack)
-	HandleAgentCtrlError(machineID string, ctrlErr *commonv1.CtrlError)
-	HandleExecChunk(machineID string, chunk *commonv1.ExecChunk)
-	HandleExecTrailer(machineID string, trailer *commonv1.ExecTrailer)
-	HandleLogChunk(machineID string, chunk *commonv1.LogChunk)
-	HandleLogTrailer(machineID string, trailer *commonv1.LogTrailer)
+	HandleAgentAck(machineID string, ack *agentv1.Ack)
+	HandleAgentCtrlError(machineID string, ctrlErr *agentv1.CtrlError)
+	HandleExecChunk(machineID string, chunk *agentv1.ExecChunk)
+	HandleExecTrailer(machineID string, trailer *agentv1.ExecTrailer)
+	HandleLogChunk(machineID string, chunk *agentv1.LogChunk)
+	HandleLogTrailer(machineID string, trailer *agentv1.LogTrailer)
 }
 
 // Server implements the agent.v1.AgentService gRPC service.

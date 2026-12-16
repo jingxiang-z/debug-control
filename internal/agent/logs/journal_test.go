@@ -7,8 +7,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-systemd/v22/sdjournal"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 // checkJournaldAvailable checks if journald is available for testing
@@ -41,8 +40,8 @@ func TestJournalTailer_BasicRead(t *testing.T) {
 	}
 	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
-	var chunks []*commonv1.LogChunk
-	chunkSender := func(chunk *commonv1.LogChunk) {
+	var chunks []*agentv1.LogChunk
+	chunkSender := func(chunk *agentv1.LogChunk) {
 		chunks = append(chunks, chunk)
 	}
 
@@ -92,7 +91,7 @@ func TestJournalTailer_SizeLimit(t *testing.T) {
 	}
 	preCheckReq.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
-	preCheckResult, err := tailer.TailJournal(context.Background(), preCheckReq, func(chunk *commonv1.LogChunk) {})
+	preCheckResult, err := tailer.TailJournal(context.Background(), preCheckReq, func(chunk *agentv1.LogChunk) {})
 	if err != nil {
 		t.Fatalf("Pre-check failed: %v", err)
 	}
@@ -109,8 +108,8 @@ func TestJournalTailer_SizeLimit(t *testing.T) {
 	}
 	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
-	var chunks []*commonv1.LogChunk
-	chunkSender := func(chunk *commonv1.LogChunk) {
+	var chunks []*agentv1.LogChunk
+	chunkSender := func(chunk *agentv1.LogChunk) {
 		chunks = append(chunks, chunk)
 	}
 
@@ -154,7 +153,7 @@ func TestJournalTailer_ContextCancellation(t *testing.T) {
 	}
 	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
-	chunkSender := func(chunk *commonv1.LogChunk) {}
+	chunkSender := func(chunk *agentv1.LogChunk) {}
 
 	result, err := tailer.TailJournal(ctx, req, chunkSender)
 
@@ -185,7 +184,7 @@ func TestJournalTailer_Timeout(t *testing.T) {
 	}
 	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
-	chunkSender := func(chunk *commonv1.LogChunk) {}
+	chunkSender := func(chunk *agentv1.LogChunk) {}
 
 	start := time.Now()
 	result, err := tailer.TailJournal(context.Background(), req, chunkSender)
@@ -222,8 +221,8 @@ func TestJournalTailer_TailLines(t *testing.T) {
 	}
 	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
-	var chunks []*commonv1.LogChunk
-	chunkSender := func(chunk *commonv1.LogChunk) {
+	var chunks []*agentv1.LogChunk
+	chunkSender := func(chunk *agentv1.LogChunk) {
 		chunks = append(chunks, chunk)
 	}
 
@@ -265,8 +264,8 @@ func TestJournalTailer_SinceTimestamp(t *testing.T) {
 	}
 	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
-	var chunks []*commonv1.LogChunk
-	chunkSender := func(chunk *commonv1.LogChunk) {
+	var chunks []*agentv1.LogChunk
+	chunkSender := func(chunk *agentv1.LogChunk) {
 		chunks = append(chunks, chunk)
 	}
 
@@ -300,8 +299,8 @@ func TestJournalTailer_EmptyUnit(t *testing.T) {
 	}
 	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "nonexistent-test-unit-12345.service"}
 
-	var chunks []*commonv1.LogChunk
-	chunkSender := func(chunk *commonv1.LogChunk) {
+	var chunks []*agentv1.LogChunk
+	chunkSender := func(chunk *agentv1.LogChunk) {
 		chunks = append(chunks, chunk)
 	}
 
@@ -341,8 +340,8 @@ func TestJournalTailer_SequenceNumbers(t *testing.T) {
 	}
 	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
-	var chunks []*commonv1.LogChunk
-	chunkSender := func(chunk *commonv1.LogChunk) {
+	var chunks []*agentv1.LogChunk
+	chunkSender := func(chunk *agentv1.LogChunk) {
 		chunks = append(chunks, chunk)
 	}
 
@@ -394,8 +393,8 @@ func TestJournalTailer_FollowMode(t *testing.T) {
 	}
 	req.Source = &agentv1.LogReq_JournalUnit{JournalUnit: "systemd-journald.service"}
 
-	var chunks []*commonv1.LogChunk
-	chunkSender := func(chunk *commonv1.LogChunk) {
+	var chunks []*agentv1.LogChunk
+	chunkSender := func(chunk *agentv1.LogChunk) {
 		chunks = append(chunks, chunk)
 	}
 

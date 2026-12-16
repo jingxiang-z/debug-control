@@ -74,14 +74,12 @@ verify-generated: verify-openapi
 # Generate protobuf code
 proto:
 	@echo "Generating protobuf code..."
-	@rm -rf pkg/proto
-	@mkdir -p pkg/proto
+	@rm -rf internal/proto
+	@mkdir -p internal/proto
 	@protoc -I proto \
-		--go_out=pkg/proto --go_opt=paths=source_relative \
-		--go-grpc_out=pkg/proto --go-grpc_opt=paths=source_relative \
-		proto/common/v1/*.proto \
-		proto/agent/v1/*.proto \
-		proto/api/v1/*.proto
+		--go_out=internal/proto --go_opt=paths=source_relative \
+		--go-grpc_out=internal/proto --go-grpc_opt=paths=source_relative \
+		proto/v1/*.proto
 	@echo "Proto generation complete"
 
 # Install Go proto plugins
@@ -120,7 +118,7 @@ lint:
 # Clean build artifacts
 clean:
 	@echo "Cleaning..."
-	@rm -rf bin/ pkg/proto/
+	@rm -rf bin/ internal/proto/
 	@go clean
 	@echo "Clean complete"
 

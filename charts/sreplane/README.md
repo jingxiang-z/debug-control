@@ -39,7 +39,7 @@ inventory access.
 
 The REST API uses a separate `<server-name>-http` ClusterIP Service. Set `httpService.port` to change its service port (default 8080). The container listens on HTTP port 8080. Disable proxy buffering for exec and log streams and allow idle intervals up to the 300-second operation limit. Keep bearer tokens on trusted networks and terminate TLS before exposing this Service to clients. The [development guide](../../dev/README.md#rest-api) shows loopback port forwarding.
 
-The gRPC Service defaults to ClusterIP. Configure `service.type` for the deployment's
+The agent-only gRPC Service defaults to ClusterIP. Configure `service.type` for the deployment's
 networking; `service.nodePort` optionally selects a fixed NodePort. Resource
 requests and memory limits have initial defaults and should be sized for the
 fleet. Image pull Secrets, node placement, and PostgreSQL storage class and size

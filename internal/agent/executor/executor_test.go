@@ -9,8 +9,7 @@ import (
 	"testing"
 	"time"
 
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 // TestExecutor_SuccessfulExecution tests basic command execution
@@ -27,8 +26,8 @@ func TestExecutor_SuccessfulExecution(t *testing.T) {
 		MaxOutputBytes: 1024 * 1024,
 	}
 
-	var chunks []*commonv1.ExecChunk
-	chunkSender := func(chunk *commonv1.ExecChunk) {
+	var chunks []*agentv1.ExecChunk
+	chunkSender := func(chunk *agentv1.ExecChunk) {
 		chunks = append(chunks, chunk)
 	}
 
@@ -76,7 +75,7 @@ func TestExecutor_Timeout(t *testing.T) {
 		MaxOutputBytes: 1024 * 1024,
 	}
 
-	chunkSender := func(chunk *commonv1.ExecChunk) {}
+	chunkSender := func(chunk *agentv1.ExecChunk) {}
 
 	result, err := executor.Execute(context.Background(), req, chunkSender)
 
@@ -116,7 +115,7 @@ func TestExecutor_OutputTruncation(t *testing.T) {
 	}
 
 	var totalBytes uint64
-	chunkSender := func(chunk *commonv1.ExecChunk) {
+	chunkSender := func(chunk *agentv1.ExecChunk) {
 		totalBytes += uint64(len(chunk.Data))
 	}
 
@@ -154,7 +153,7 @@ func TestExecutor_Cancellation(t *testing.T) {
 		MaxOutputBytes: 1024 * 1024,
 	}
 
-	chunkSender := func(chunk *commonv1.ExecChunk) {}
+	chunkSender := func(chunk *agentv1.ExecChunk) {}
 
 	// Create cancellable context
 	ctx, cancel := context.WithCancel(context.Background())
@@ -198,7 +197,7 @@ func TestExecutor_ExitCode(t *testing.T) {
 		MaxOutputBytes: 1024 * 1024,
 	}
 
-	chunkSender := func(chunk *commonv1.ExecChunk) {}
+	chunkSender := func(chunk *agentv1.ExecChunk) {}
 
 	result, err := executor.Execute(context.Background(), req, chunkSender)
 
@@ -230,8 +229,8 @@ func TestExecutor_SHA256Checksum(t *testing.T) {
 	}
 
 	var output []byte
-	chunkSender := func(chunk *commonv1.ExecChunk) {
-		if chunk.Stream == commonv1.ExecStream_STDOUT {
+	chunkSender := func(chunk *agentv1.ExecChunk) {
+		if chunk.Stream == agentv1.ExecStream_STDOUT {
 			output = append(output, chunk.Data...)
 		}
 	}
@@ -266,9 +265,9 @@ func TestExecutor_StderrCapture(t *testing.T) {
 		MaxOutputBytes: 1024 * 1024,
 	}
 
-	var stderrChunks []*commonv1.ExecChunk
-	chunkSender := func(chunk *commonv1.ExecChunk) {
-		if chunk.Stream == commonv1.ExecStream_STDERR {
+	var stderrChunks []*agentv1.ExecChunk
+	chunkSender := func(chunk *agentv1.ExecChunk) {
+		if chunk.Stream == agentv1.ExecStream_STDERR {
 			stderrChunks = append(stderrChunks, chunk)
 		}
 	}
@@ -308,7 +307,7 @@ func TestExecutor_GracefulCancellation(t *testing.T) {
 		MaxOutputBytes: 1024 * 1024,
 	}
 
-	chunkSender := func(chunk *commonv1.ExecChunk) {}
+	chunkSender := func(chunk *agentv1.ExecChunk) {}
 
 	// Create cancellable context
 	ctx, cancel := context.WithCancel(context.Background())
@@ -362,7 +361,7 @@ func TestExecutor_ForcedCancellation(t *testing.T) {
 		MaxOutputBytes: 1024 * 1024,
 	}
 
-	chunkSender := func(chunk *commonv1.ExecChunk) {}
+	chunkSender := func(chunk *agentv1.ExecChunk) {}
 
 	// Create cancellable context
 	ctx, cancel := context.WithCancel(context.Background())
@@ -412,7 +411,7 @@ func TestExecutor_ImmediateCancellation(t *testing.T) {
 		MaxOutputBytes: 1024 * 1024,
 	}
 
-	chunkSender := func(chunk *commonv1.ExecChunk) {}
+	chunkSender := func(chunk *agentv1.ExecChunk) {}
 
 	// Create already-cancelled context
 	ctx, cancel := context.WithCancel(context.Background())

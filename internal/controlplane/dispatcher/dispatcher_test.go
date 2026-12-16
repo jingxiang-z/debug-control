@@ -11,8 +11,7 @@ import (
 
 	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
-	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 type fakeAgentSender struct {
@@ -83,9 +82,9 @@ func TestDispatcherExecHappyPath(t *testing.T) {
 		}
 	}()
 
-	chunk := &commonv1.ExecChunk{
+	chunk := &agentv1.ExecChunk{
 		RequestId: handle.RequestID,
-		Stream:    commonv1.ExecStream_STDOUT,
+		Stream:    agentv1.ExecStream_STDOUT,
 		Seq:       1,
 		Data:      []byte("test"),
 	}
@@ -100,7 +99,7 @@ func TestDispatcherExecHappyPath(t *testing.T) {
 		t.Fatal("timeout waiting for exec chunk event")
 	}
 
-	trailer := &commonv1.ExecTrailer{
+	trailer := &agentv1.ExecTrailer{
 		RequestId: handle.RequestID,
 		ExitCode:  0,
 		Note:      "ok",
@@ -140,7 +139,7 @@ func TestDispatcherExecAckFailure(t *testing.T) {
 		t.Fatalf("DispatchExec failed: %v", err)
 	}
 
-	d.HandleAgentAck("machine-1", &commonv1.Ack{
+	d.HandleAgentAck("machine-1", &agentv1.Ack{
 		RequestId: handle.RequestID,
 		Ok:        false,
 		Reason:    "denied",
@@ -172,7 +171,7 @@ func TestDispatcherCancel(t *testing.T) {
 		t.Fatalf("DispatchLogs failed: %v", err)
 	}
 
-	accepted, err := d.Cancel(handle.RequestID)
+	accepted, err := d.Cancel(handle.RequestID, "alice")
 	if err != nil {
 		t.Fatalf("Cancel returned error: %v", err)
 	}
@@ -207,7 +206,7 @@ func TestDispatcherRecordsExecAudit(t *testing.T) {
 		t.Fatalf("DispatchExec failed: %v", err)
 	}
 
-	d.HandleExecTrailer("machine-a", &commonv1.ExecTrailer{
+	d.HandleExecTrailer("machine-a", &agentv1.ExecTrailer{
 		RequestId:    handle.RequestID,
 		ExitCode:     0,
 		BytesStdout:  128,
@@ -253,7 +252,7 @@ func TestDispatcherRecordsLogAudit(t *testing.T) {
 		t.Fatalf("DispatchLogs failed: %v", err)
 	}
 
-	d.HandleLogTrailer("machine-b", &commonv1.LogTrailer{
+	d.HandleLogTrailer("machine-b", &agentv1.LogTrailer{
 		RequestId:   handle.RequestID,
 		BytesSent:   2048,
 		EndedReason: "",
@@ -301,12 +300,12 @@ func (c *capturingAuditSink) RecordLog(ctx context.Context, rec auditlog.LogReco
 
 func TestDispatcherRejectsMismatchedResponses(t *testing.T) {
 	const id = "req-1"
-	sendExecChunk := func(d *Dispatcher, machine string) { d.HandleExecChunk(machine, &commonv1.ExecChunk{RequestId: id}) }
+	sendExecChunk := func(d *Dispatcher, machine string) { d.HandleExecChunk(machine, &agentv1.ExecChunk{RequestId: id}) }
 	sendExecTrailer := func(d *Dispatcher, machine string) {
-		d.HandleExecTrailer(machine, &commonv1.ExecTrailer{RequestId: id})
+		d.HandleExecTrailer(machine, &agentv1.ExecTrailer{RequestId: id})
 	}
-	sendLogChunk := func(d *Dispatcher, machine string) { d.HandleLogChunk(machine, &commonv1.LogChunk{RequestId: id}) }
-	sendLogTrailer := func(d *Dispatcher, machine string) { d.HandleLogTrailer(machine, &commonv1.LogTrailer{RequestId: id}) }
+	sendLogChunk := func(d *Dispatcher, machine string) { d.HandleLogChunk(machine, &agentv1.LogChunk{RequestId: id}) }
+	sendLogTrailer := func(d *Dispatcher, machine string) { d.HandleLogTrailer(machine, &agentv1.LogTrailer{RequestId: id}) }
 
 	for _, tc := range []struct {
 		name    string
@@ -323,10 +322,10 @@ func TestDispatcherRejectsMismatchedResponses(t *testing.T) {
 		{"exec chunk for logs", requestKindLogs, "owner", sendExecChunk},
 		{"exec trailer for logs", requestKindLogs, "owner", sendExecTrailer},
 		{"foreign nack", requestKindExec, "other", func(d *Dispatcher, machine string) {
-			d.HandleAgentAck(machine, &commonv1.Ack{RequestId: id, Ok: false})
+			d.HandleAgentAck(machine, &agentv1.Ack{RequestId: id, Ok: false})
 		}},
 		{"foreign error", requestKindLogs, "other", func(d *Dispatcher, machine string) {
-			d.HandleAgentCtrlError(machine, &commonv1.CtrlError{RequestId: id})
+			d.HandleAgentCtrlError(machine, &agentv1.CtrlError{RequestId: id})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -367,7 +366,7 @@ func TestDispatcherLateCompletionCannotRetireReusedID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.AbortRequest("id", context.Canceled)
+	d.abort("id", old, context.Canceled)
 	current, err := d.registerRequest("id", "second", requestKindLogs, auditMetadata{})
 	if err != nil {
 		t.Fatal(err)
@@ -386,10 +385,10 @@ func TestAbortRequestWithFullBuffer(t *testing.T) {
 	}{
 		{"no pending sender", nil},
 		{"blocked chunk", func(d *Dispatcher) {
-			d.HandleLogChunk("owner", &commonv1.LogChunk{RequestId: "id"})
+			d.HandleLogChunk("owner", &agentv1.LogChunk{RequestId: "id"})
 		}},
 		{"blocked trailer", func(d *Dispatcher) {
-			d.HandleLogTrailer("owner", &commonv1.LogTrailer{RequestId: "id"})
+			d.HandleLogTrailer("owner", &agentv1.LogTrailer{RequestId: "id"})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -400,7 +399,7 @@ func TestAbortRequestWithFullBuffer(t *testing.T) {
 					t.Fatal(err)
 				}
 				for range cap(state.events) {
-					d.HandleLogChunk("owner", &commonv1.LogChunk{RequestId: "id"})
+					d.HandleLogChunk("owner", &agentv1.LogChunk{RequestId: "id"})
 				}
 				var senderDone bool
 				if tc.send != nil {
@@ -413,7 +412,7 @@ func TestAbortRequestWithFullBuffer(t *testing.T) {
 						t.Fatal("slow reader stalled the agent")
 					}
 				}
-				go d.AbortRequest("id", context.Canceled)
+				go d.abort("id", state, context.Canceled)
 				synctest.Wait()
 				if d.getRequest("id") != nil {
 					t.Error("abort blocked on a full buffer")
@@ -442,7 +441,7 @@ func TestConcurrentAbortRequest(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Go(func() { d.AbortRequest("id", context.Canceled) })
+		wg.Go(func() { d.abort("id", state, context.Canceled) })
 	}
 	wg.Wait()
 	if ev, ok := <-state.events; !ok || ev.Err != context.Canceled {
@@ -494,7 +493,7 @@ func TestDetachedCommandRetainsAuditUntilResult(t *testing.T) {
 		t.Fatal("output channel still open")
 	}
 	for range 100 {
-		d.HandleExecChunk("node", &commonv1.ExecChunk{RequestId: "same"})
+		d.HandleExecChunk("node", &agentv1.ExecChunk{RequestId: "same"})
 	}
 	if len(sender.sent) != 1 {
 		t.Fatal("disconnect cancelled a command")
@@ -502,7 +501,7 @@ func TestDetachedCommandRetainsAuditUntilResult(t *testing.T) {
 	if _, err := d.DispatchExec(t.Context(), req, DispatchMetadata{}); err == nil {
 		t.Fatal("reused active ID")
 	}
-	d.HandleExecTrailer("node", &commonv1.ExecTrailer{RequestId: "same", Note: "ok"})
+	d.HandleExecTrailer("node", &agentv1.ExecTrailer{RequestId: "same", Note: "ok"})
 	select {
 	case r := <-sink.execCh:
 		if r.Actor != "alice" || r.Command != "uptime" || r.Result != "ok" {

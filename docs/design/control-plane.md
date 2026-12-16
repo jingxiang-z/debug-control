@@ -1,6 +1,6 @@
 # Control plane design
 
-The [MVP](../requirements/v2.md) extends the existing [agent stream](../../proto/agent/v1/service.proto) and [operator API](../../proto/api/v1/service.proto). Add typed report and refresh messages. Apply V2 permissions to all RPCs, including generic exec and logs. Route bounded inspections and approved log streams directly through the dispatcher. End log collection on disconnect. A disconnected DiagnosticRun watcher only stops receiving updates.
+The [MVP](../requirements/v2.md) extends the existing [agent stream](../../proto/v1/service.proto) and [operator REST API](../../api/openapi/v1.yaml). Add typed report and refresh messages. Apply V2 permissions to all operations, including generic exec and logs. Route bounded inspections and approved log streams directly through the dispatcher. End log collection on disconnect. A disconnected DiagnosticRun watcher only stops receiving updates.
 
 ## Ingestion
 

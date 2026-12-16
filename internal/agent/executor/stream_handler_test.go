@@ -11,7 +11,7 @@ import (
 	"time"
 
 	aglimiter "github.com/jingxiang-z/sreplane/internal/agent/limiter"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
 // TestStreamOutput_BasicStreaming tests normal streaming
@@ -19,8 +19,8 @@ func TestStreamOutput_BasicStreaming(t *testing.T) {
 	data := "Hello, World!"
 	reader := strings.NewReader(data)
 
-	var chunks []*commonv1.ExecChunk
-	chunkSender := func(chunk *commonv1.ExecChunk) {
+	var chunks []*agentv1.ExecChunk
+	chunkSender := func(chunk *agentv1.ExecChunk) {
 		chunks = append(chunks, chunk)
 	}
 
@@ -28,7 +28,7 @@ func TestStreamOutput_BasicStreaming(t *testing.T) {
 		context.Background(),
 		reader,
 		"test-req-1",
-		commonv1.ExecStream_STDOUT,
+		agentv1.ExecStream_STDOUT,
 		nil, // No byte limit
 		chunkSender,
 	)
@@ -65,7 +65,7 @@ func TestStreamOutput_BasicStreaming(t *testing.T) {
 		if chunk.RequestId != "test-req-1" {
 			t.Errorf("chunk %d: wrong request ID: %s", i, chunk.RequestId)
 		}
-		if chunk.Stream != commonv1.ExecStream_STDOUT {
+		if chunk.Stream != agentv1.ExecStream_STDOUT {
 			t.Errorf("chunk %d: wrong stream: %v", i, chunk.Stream)
 		}
 	}
@@ -77,8 +77,8 @@ func TestStreamOutput_ByteLimit(t *testing.T) {
 	data := strings.Repeat("A", 1024)
 	reader := strings.NewReader(data)
 
-	var chunks []*commonv1.ExecChunk
-	chunkSender := func(chunk *commonv1.ExecChunk) {
+	var chunks []*agentv1.ExecChunk
+	chunkSender := func(chunk *agentv1.ExecChunk) {
 		chunks = append(chunks, chunk)
 	}
 
@@ -88,7 +88,7 @@ func TestStreamOutput_ByteLimit(t *testing.T) {
 		context.Background(),
 		reader,
 		"test-req-2",
-		commonv1.ExecStream_STDOUT,
+		agentv1.ExecStream_STDOUT,
 		sizeLimiter,
 		chunkSender,
 	)
@@ -126,12 +126,12 @@ func TestStreamOutput_SharedLimiter(t *testing.T) {
 	stderrReader := strings.NewReader(stderrData)
 
 	var stdoutBuilder strings.Builder
-	chunkStdout := func(chunk *commonv1.ExecChunk) {
+	chunkStdout := func(chunk *agentv1.ExecChunk) {
 		stdoutBuilder.Write(chunk.Data)
 	}
 
 	var stderrBuilder strings.Builder
-	chunkStderr := func(chunk *commonv1.ExecChunk) {
+	chunkStderr := func(chunk *agentv1.ExecChunk) {
 		stderrBuilder.Write(chunk.Data)
 	}
 
@@ -139,7 +139,7 @@ func TestStreamOutput_SharedLimiter(t *testing.T) {
 		context.Background(),
 		stdoutReader,
 		"shared-req",
-		commonv1.ExecStream_STDOUT,
+		agentv1.ExecStream_STDOUT,
 		sizeLimiter,
 		chunkStdout,
 	)
@@ -154,7 +154,7 @@ func TestStreamOutput_SharedLimiter(t *testing.T) {
 		context.Background(),
 		stderrReader,
 		"shared-req",
-		commonv1.ExecStream_STDERR,
+		agentv1.ExecStream_STDERR,
 		sizeLimiter,
 		chunkStderr,
 	)
@@ -185,8 +185,8 @@ func TestStreamOutput_SequenceNumbers(t *testing.T) {
 	data := strings.Repeat("X", 100*1024) // 100 KB to get multiple chunks
 	reader := strings.NewReader(data)
 
-	var chunks []*commonv1.ExecChunk
-	chunkSender := func(chunk *commonv1.ExecChunk) {
+	var chunks []*agentv1.ExecChunk
+	chunkSender := func(chunk *agentv1.ExecChunk) {
 		chunks = append(chunks, chunk)
 	}
 
@@ -194,7 +194,7 @@ func TestStreamOutput_SequenceNumbers(t *testing.T) {
 		context.Background(),
 		reader,
 		"test-req-3",
-		commonv1.ExecStream_STDERR,
+		agentv1.ExecStream_STDERR,
 		nil,
 		chunkSender,
 	)
@@ -219,8 +219,8 @@ func TestStreamOutput_ContextCancellation(t *testing.T) {
 		delay: 10 * time.Millisecond,
 	}
 
-	var chunks []*commonv1.ExecChunk
-	chunkSender := func(chunk *commonv1.ExecChunk) {
+	var chunks []*agentv1.ExecChunk
+	chunkSender := func(chunk *agentv1.ExecChunk) {
 		chunks = append(chunks, chunk)
 	}
 
@@ -236,7 +236,7 @@ func TestStreamOutput_ContextCancellation(t *testing.T) {
 		ctx,
 		slowReader,
 		"test-req-4",
-		commonv1.ExecStream_STDOUT,
+		agentv1.ExecStream_STDOUT,
 		nil,
 		chunkSender,
 	)
@@ -251,8 +251,8 @@ func TestStreamOutput_ContextCancellation(t *testing.T) {
 func TestStreamOutput_EmptyStream(t *testing.T) {
 	reader := strings.NewReader("")
 
-	var chunks []*commonv1.ExecChunk
-	chunkSender := func(chunk *commonv1.ExecChunk) {
+	var chunks []*agentv1.ExecChunk
+	chunkSender := func(chunk *agentv1.ExecChunk) {
 		chunks = append(chunks, chunk)
 	}
 
@@ -260,7 +260,7 @@ func TestStreamOutput_EmptyStream(t *testing.T) {
 		context.Background(),
 		reader,
 		"test-req-5",
-		commonv1.ExecStream_STDOUT,
+		agentv1.ExecStream_STDOUT,
 		nil,
 		chunkSender,
 	)
@@ -296,9 +296,9 @@ func TestStreamOutput_LargeData(t *testing.T) {
 	data := bytes.Repeat([]byte("LargeDataTest"), 80000)
 	reader := bytes.NewReader(data)
 
-	var chunks []*commonv1.ExecChunk
+	var chunks []*agentv1.ExecChunk
 	var totalChunkData []byte
-	chunkSender := func(chunk *commonv1.ExecChunk) {
+	chunkSender := func(chunk *agentv1.ExecChunk) {
 		chunks = append(chunks, chunk)
 		totalChunkData = append(totalChunkData, chunk.Data...)
 	}
@@ -307,7 +307,7 @@ func TestStreamOutput_LargeData(t *testing.T) {
 		context.Background(),
 		reader,
 		"test-req-6",
-		commonv1.ExecStream_STDOUT,
+		agentv1.ExecStream_STDOUT,
 		nil,
 		chunkSender,
 	)
