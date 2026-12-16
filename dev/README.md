@@ -45,8 +45,8 @@ Explore:
 source .dev/env.sh
 bin/srectl get machine 00000000000000000000000000000001
 bin/srectl describe machine 00000000000000000000000000000001
-bin/srectl exec --machine 00000000000000000000000000000001 -- hostname
-bin/srectl logs --machine 00000000000000000000000000000002 \
+bin/srectl exec 00000000000000000000000000000001 -- hostname
+bin/srectl logs 00000000000000000000000000000002 \
   --file /var/log/sred-demo/agent.log --tail 20
 bin/srectl get audits --machine-id 00000000000000000000000000000001
 
@@ -93,9 +93,20 @@ lowercase hexadecimal machine ID, a dedicated `/var/lib/sred` volume, and an
 address reachable from that host. The development loopback endpoint is only
 reachable from this machine.
 
+## Streaming and cancellation
+
+Run a live log stream with a chosen operation ID. Use Ctrl-C to request cancellation or run the second command from another terminal with the same environment.
+
+```sh
+bin/srectl logs 00000000000000000000000000000001 --file /var/log/sred-demo/agent.log -f --operation-id demo-follow
+bin/srectl cancel demo-follow
+```
+
+The CLI defaults to 30 seconds for commands and log streams. Change those limits with `--timeout` and `--max-duration` respectively. The server caps operations at 300 seconds and 4 MiB. Use `bin/srectl exec --help` or `bin/srectl logs --help` for all options.
+
 ## REST API
 
-The HTTP service stays inside the cluster. Keep `make dev-api` running for inventory and audit commands. It forwards the service to `127.0.0.1:8080` using the development kubeconfig. Restart the forward after a server rollout.
+The HTTP service stays inside the cluster. Keep `make dev-api` running for all CLI commands. It forwards the service to `127.0.0.1:8080` using the development kubeconfig. Restart the forward after a server rollout.
 
 ```sh
 make dev-api

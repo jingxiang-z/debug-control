@@ -57,7 +57,10 @@ func NewClient(origin string, options ...Option) (*Client, error) {
 	if cfg.token == nil {
 		return nil, errors.New("bearer token or token provider is required")
 	}
-	api, err := openapi.NewClientWithResponses(origin, openapi.WithHTTPClient(cfg.httpClient), openapi.WithRequestEditorFn(func(ctx context.Context, r *http.Request) error {
+	// Redirects can replay a dispatched command or start a second log stream.
+	httpClient := *cfg.httpClient
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	api, err := openapi.NewClientWithResponses(origin, openapi.WithHTTPClient(&httpClient), openapi.WithRequestEditorFn(func(ctx context.Context, r *http.Request) error {
 		token, err := cfg.token(ctx)
 		if err != nil {
 			return fmt.Errorf("resolve bearer token: %w", err)

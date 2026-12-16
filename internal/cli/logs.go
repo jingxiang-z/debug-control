@@ -1,166 +1,59 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"io"
-	"math"
 	"time"
 
-	"github.com/google/uuid"
-	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
-	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	v1 "github.com/jingxiang-z/sreplane/pkg/client/v1"
 	"github.com/spf13/cobra"
 )
 
 func (a *app) newLogsCmd() *cobra.Command {
-	var opts struct {
-		machine     string
-		filePath    string
-		journalUnit string
-		tailLines   int
-		since       string
-		follow      bool
-		maxDuration time.Duration
-		maxBytes    uint64
-		requestID   string
-	}
-
+	var opts v1.LogOptions
+	var duration time.Duration
+	var since string
 	cmd := &cobra.Command{
-		Use:   "logs [file-path]",
-		Short: "Stream or retrieve logs from a machine",
-		Args:  cobra.MaximumNArgs(1),
+		Use:     "logs <machine-id>",
+		Short:   "Read a file or journal unit on a machine",
+		Example: "  srectl logs node-1 --unit kubelet --tail 100 -f\n  srectl logs node-1 --file /var/log/app.log",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if opts.machine == "" {
-				return errors.New("--machine is required")
+			if (opts.FilePath == "") == (opts.JournalUnit == "") {
+				return errors.New("specify exactly one of --file and --unit")
 			}
-			filePath := opts.filePath
-			if len(args) > 0 {
-				filePath = args[0]
-			}
-			if filePath == "" && opts.journalUnit == "" {
-				return errors.New("specify a file path argument or --journal-unit")
-			}
-			if filePath != "" && opts.journalUnit != "" {
-				return errors.New("file path and --journal-unit are mutually exclusive")
-			}
-
-			requestID := opts.requestID
-			if requestID == "" {
-				requestID = uuid.New().String()
-			}
-
-			baseCtx := cmd.Context()
-			if baseCtx == nil {
-				baseCtx = context.Background()
-			}
-			ctx, cancel := context.WithCancel(baseCtx)
-			defer cancel()
-
-			client, conn, err := a.grpcClient(ctx)
-			if err != nil {
-				return err
-			}
-			defer conn.Close()
-
-			req := &apiv1.LogsReq{
-				RequestId: requestID,
-				MachineId: opts.machine,
-				TailLines: uint32(maxInt(opts.tailLines, 0)),
-				Follow:    opts.follow,
-			}
-			if opts.maxBytes > 0 {
-				req.MaxBytes = opts.maxBytes
-			}
-			if opts.maxDuration > 0 {
-				req.MaxDurationS = maxDurationSeconds(opts.maxDuration)
-			}
-
-			if opts.since != "" {
-				sinceMs, err := parseSince(opts.since)
+			if since != "" {
+				ms, err := parseSince(since)
 				if err != nil {
 					return err
 				}
-				req.SinceUnixMs = sinceMs
+				opts.Since = time.UnixMilli(ms).UTC()
 			}
-
-			if filePath != "" {
-				req.Source = &apiv1.LogsReq_FilePath{FilePath: filePath}
-			} else {
-				req.Source = &apiv1.LogsReq_JournalUnit{JournalUnit: opts.journalUnit}
+			if duration < 0 {
+				return errors.New("--max-duration must be nonnegative")
 			}
-
-			fmt.Fprintf(a.stderr, "Request %s → %s logs\n", requestID, opts.machine)
-
-			stream, err := client.Logs(ctx, req)
+			opts.MaxDurationSeconds = durationSeconds(duration)
+			client, err := a.restClient()
 			if err != nil {
 				return err
 			}
-
-			a.registerCancelOnInterrupt(ctx, requestID, client, cancel)
-
-			var trailer *commonv1.LogTrailer
-		streamLoop:
-			for {
-				event, err := stream.Recv()
-				if err != nil {
-					if err == io.EOF {
-						break
-					}
-					return err
-				}
-				switch evt := event.Kind.(type) {
-				case *apiv1.LogEvent_Chunk:
-					if data := evt.Chunk.GetData(); len(data) > 0 {
-						a.stdout.Write(data)
-					}
-				case *apiv1.LogEvent_Trailer:
-					trailer = evt.Trailer
-					break streamLoop
-				}
+			stream, err := client.Logs(cmd.Context(), args[0], opts)
+			if err != nil {
+				return err
 			}
-
-			if trailer == nil {
-				return errors.New("log stream ended without trailer")
-			}
-
-			fmt.Fprintf(a.stderr, "\nBytes: %d | Result: %s\n",
-				trailer.GetBytesSent(), trailer.GetEndedReason())
-			return nil
+			return a.consume(client, stream)
 		},
 	}
-
-	cmd.Flags().StringVar(&opts.machine, "machine", "", "Target machine ID")
-	cmd.MarkFlagRequired("machine") //nolint:errcheck
-	cmd.Flags().StringVar(&opts.filePath, "file", "", "Explicit log file path (overrides positional argument)")
-	cmd.Flags().StringVar(&opts.journalUnit, "journal-unit", "", "Read from journald unit instead of a file path")
-	cmd.Flags().IntVar(&opts.tailLines, "tail", 0, "Only return the most recent N lines (0 = server default)")
-	cmd.Flags().StringVar(&opts.since, "since", "", "Only include entries after this RFC3339 timestamp or relative duration (e.g. 10m)")
-	cmd.Flags().BoolVar(&opts.follow, "follow", false, "Stream logs until canceled")
-	cmd.Flags().DurationVar(&opts.maxDuration, "max-duration", defaultLogsDuration(), "Stop streaming after this duration")
-	cmd.Flags().Uint64Var(&opts.maxBytes, "max-bytes", defaultLogsMaxBytes(), "Stop streaming after sending this many bytes")
-	cmd.Flags().StringVar(&opts.requestID, "request-id", "", "Optional request identifier for tracking/canceling")
-
+	f := cmd.Flags()
+	f.StringVar(&opts.FilePath, "file", "", "Read a log file")
+	f.StringVar(&opts.JournalUnit, "unit", "", "Read a journal unit")
+	f.IntVar(&opts.Tail, "tail", 0, "Number of recent lines")
+	f.StringVar(&since, "since", "", "RFC3339 timestamp or duration such as 10m")
+	f.BoolVarP(&opts.Follow, "follow", "f", false, "Follow new entries")
+	f.DurationVar(&duration, "max-duration", defaultLogsDurationDur, "Maximum stream duration")
+	f.IntVar(&opts.MaxBytes, "max-bytes", defaultLogsMaxBytesSize, "Maximum log bytes")
+	f.StringVar(&opts.OperationID, "operation-id", "", "Optional ID for cancellation")
 	return cmd
-}
-
-func maxInt(v, min int) int {
-	if v < min {
-		return min
-	}
-	return v
-}
-
-func maxDurationSeconds(d time.Duration) uint32 {
-	if d <= 0 {
-		return 0
-	}
-	secs := d.Seconds()
-	if secs > math.MaxUint32 {
-		return math.MaxUint32
-	}
-	return uint32(secs)
 }
 
 func parseSince(input string) (int64, error) {

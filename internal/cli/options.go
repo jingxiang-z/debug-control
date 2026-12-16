@@ -14,14 +14,12 @@ import (
 )
 
 const (
-	defaultServer         = "127.0.0.1:8443"
 	defaultOutputFormat   = "table"
 	defaultRequestTimeout = 30 * time.Second
 	defaultDialTimeout    = 10 * time.Second
 )
 
 type options struct {
-	Server         string
 	APIURL         string
 	RequestTimeout time.Duration
 	DialTimeout    time.Duration
@@ -37,7 +35,6 @@ type options struct {
 func newOptions() *options {
 	return &options{
 		APIURL:         getEnv("SRECTL_API_URL", "http://127.0.0.1:8080"),
-		Server:         getEnv("SRECTL_SERVER", defaultServer),
 		RequestTimeout: parseDurationEnv("SRECTL_TIMEOUT", defaultRequestTimeout),
 		DialTimeout:    parseDurationEnv("SRECTL_CONNECT_TIMEOUT", defaultDialTimeout),
 		OutputFormat:   strings.ToLower(getEnv("SRECTL_OUTPUT", defaultOutputFormat)),
@@ -47,11 +44,10 @@ func newOptions() *options {
 
 func (o *options) bindFlags(cmd *cobra.Command) {
 	flags := cmd.PersistentFlags()
-	flags.StringVar(&o.Server, "server", o.Server, "gRPC address for exec, logs and cancel")
-	flags.StringVar(&o.APIURL, "api-url", o.APIURL, "REST API origin for machines and audits")
-	flags.DurationVar(&o.RequestTimeout, "request-timeout", o.RequestTimeout, "Per-request timeout")
+	flags.StringVar(&o.APIURL, "api-url", o.APIURL, "REST API origin")
+	flags.DurationVar(&o.RequestTimeout, "request-timeout", o.RequestTimeout, "Timeout for ordinary requests and stream response headers")
 	flags.DurationVar(&o.DialTimeout, "connect-timeout", o.DialTimeout, "Connection timeout")
-	flags.StringVarP(&o.OutputFormat, "output", "o", o.OutputFormat, "Output format: table, json or yaml (get and describe only)")
+	flags.StringVarP(&o.OutputFormat, "output", "o", o.OutputFormat, "Output format: table, json or yaml (get, describe and cancel)")
 	flags.StringVar(&o.Token, "token", o.Token, "Bearer token used for authentication (overrides kubeconfig)")
 	flags.StringVar(&o.Kubeconfig, "kubeconfig", o.Kubeconfig, "Path to kubeconfig for retrieving bearer token")
 }
@@ -79,13 +75,6 @@ func (o *options) requestCtx(parent context.Context) (context.Context, context.C
 		parent = context.Background()
 	}
 	return context.WithTimeout(parent, o.RequestTimeout)
-}
-
-func (o *options) dialCtx(parent context.Context) (context.Context, context.CancelFunc) {
-	if parent == nil {
-		parent = context.Background()
-	}
-	return context.WithTimeout(parent, o.DialTimeout)
 }
 
 func getEnv(key, fallback string) string {

@@ -9,26 +9,29 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
 	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
 	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 )
 
 type fakeAgentSender struct {
-	mu      sync.Mutex
-	sent    []*agentv1.LinkMsg
-	lastDst string
-	err     error
+	mu   sync.Mutex
+	sent []*agentv1.LinkMsg
+	err  error
 }
 
-func (f *fakeAgentSender) SendToAgent(machine string, msg *agentv1.LinkMsg) error {
+func (f *fakeAgentSender) Session(machine string) (agentserver.Session, error) {
+	return f, nil
+}
+func (f *fakeAgentSender) Context() context.Context { return context.Background() }
+func (f *fakeAgentSender) Send(_ context.Context, msg *agentv1.LinkMsg) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
 		return f.err
 	}
-	f.lastDst = machine
+
 	f.sent = append(f.sent, msg)
 	return nil
 }
@@ -47,8 +50,8 @@ func TestDispatcherExecHappyPath(t *testing.T) {
 	sender := &fakeAgentSender{}
 	d := newTestDispatcher(sender)
 
-	req := &apiv1.ExecCommandReq{
-		MachineId: "machine-1",
+	req := &ExecRequest{
+		MachineID: "machine-1",
 		Command:   "echo",
 		Args:      []string{"hello"},
 	}
@@ -90,7 +93,7 @@ func TestDispatcherExecHappyPath(t *testing.T) {
 
 	select {
 	case ev := <-eventCh:
-		if ev.ExecChunk == nil || string(ev.ExecChunk.GetData()) != "test" {
+		if ev.ExecChunk == nil || string(ev.ExecChunk.Data) != "test" {
 			t.Fatalf("expected exec chunk event, got %+v", ev)
 		}
 	case <-time.After(time.Second):
@@ -106,7 +109,7 @@ func TestDispatcherExecHappyPath(t *testing.T) {
 
 	select {
 	case ev := <-eventCh:
-		if ev.ExecTrailer == nil || ev.ExecTrailer.GetNote() != "ok" {
+		if ev.ExecResult == nil || ev.ExecResult.Note != "ok" {
 			t.Fatalf("expected exec trailer event, got %+v", ev)
 		}
 	case <-time.After(time.Second):
@@ -128,8 +131,8 @@ func TestDispatcherExecAckFailure(t *testing.T) {
 	sender := &fakeAgentSender{}
 	d := newTestDispatcher(sender)
 
-	req := &apiv1.ExecCommandReq{
-		MachineId: "machine-1",
+	req := &ExecRequest{
+		MachineID: "machine-1",
 		Command:   "uname",
 	}
 	handle, err := d.DispatchExec(context.Background(), req, DispatchMetadata{})
@@ -160,9 +163,9 @@ func TestDispatcherCancel(t *testing.T) {
 	sender := &fakeAgentSender{}
 	d := newTestDispatcher(sender)
 
-	req := &apiv1.LogsReq{
-		MachineId: "machine-1",
-		Source:    &apiv1.LogsReq_FilePath{FilePath: "/var/log/syslog"},
+	req := &LogRequest{
+		MachineID: "machine-1",
+		FilePath:  "/var/log/syslog",
 	}
 	handle, err := d.DispatchLogs(context.Background(), req, DispatchMetadata{})
 	if err != nil {
@@ -193,8 +196,8 @@ func TestDispatcherRecordsExecAudit(t *testing.T) {
 	d := newTestDispatcher(sender)
 	d.auditSink = sink
 
-	req := &apiv1.ExecCommandReq{
-		MachineId: "machine-a",
+	req := &ExecRequest{
+		MachineID: "machine-a",
 		Command:   "uname",
 		Args:      []string{"-a"},
 	}
@@ -240,9 +243,9 @@ func TestDispatcherRecordsLogAudit(t *testing.T) {
 	d := newTestDispatcher(sender)
 	d.auditSink = sink
 
-	req := &apiv1.LogsReq{
-		MachineId: "machine-b",
-		Source:    &apiv1.LogsReq_FilePath{FilePath: "/var/log/syslog"},
+	req := &LogRequest{
+		MachineID: "machine-b",
+		FilePath:  "/var/log/syslog",
 	}
 
 	handle, err := d.DispatchLogs(context.Background(), req, DispatchMetadata{Actor: "alice"})
@@ -370,7 +373,7 @@ func TestDispatcherLateCompletionCannotRetireReusedID(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Simulate a response validated just before the first request was aborted.
-	d.deliverEvent("id", old, &Event{ExecTrailer: &commonv1.ExecTrailer{RequestId: "id"}})
+	d.deliverEvent("id", old, &Event{ExecResult: &ExecResult{OperationID: "id"}})
 	if d.getRequest("id") != current || len(current.events) != 0 {
 		t.Fatal("late completion affected the new request")
 	}
@@ -406,8 +409,8 @@ func TestAbortRequestWithFullBuffer(t *testing.T) {
 						senderDone = true
 					}()
 					synctest.Wait()
-					if senderDone {
-						t.Fatal("expected backpressure while the stream is active")
+					if !senderDone {
+						t.Fatal("slow reader stalled the agent")
 					}
 				}
 				go d.AbortRequest("id", context.Canceled)
@@ -461,11 +464,11 @@ func TestDispatchLimits(t *testing.T) {
 	} {
 		sender := &fakeAgentSender{}
 		d := newTestDispatcher(sender)
-		_, err := d.DispatchExec(t.Context(), &apiv1.ExecCommandReq{MachineId: "node", Command: "uname", TimeoutSec: tc.seconds, MaxOutputBytes: tc.bytes}, DispatchMetadata{})
+		_, err := d.DispatchExec(t.Context(), &ExecRequest{MachineID: "node", Command: "uname", TimeoutSec: tc.seconds, MaxOutputBytes: tc.bytes}, DispatchMetadata{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = d.DispatchLogs(t.Context(), &apiv1.LogsReq{MachineId: "node", Source: &apiv1.LogsReq_JournalUnit{JournalUnit: "test.service"}, TailLines: 10001, MaxDurationS: tc.seconds, MaxBytes: tc.bytes}, DispatchMetadata{})
+		_, err = d.DispatchLogs(t.Context(), &LogRequest{MachineID: "node", JournalUnit: "test.service", TailLines: 10001, MaxDurationS: tc.seconds, MaxBytes: tc.bytes}, DispatchMetadata{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -474,4 +477,56 @@ func TestDispatchLimits(t *testing.T) {
 			t.Fatalf("unexpected dispatch limits: %v %v", exec, logs)
 		}
 	}
+}
+
+func TestDetachedCommandRetainsAuditUntilResult(t *testing.T) {
+	sender := &fakeAgentSender{}
+	d := newTestDispatcher(sender)
+	sink := newCapturingAuditSink()
+	d.auditSink = sink
+	req := &ExecRequest{OperationID: "same", MachineID: "node", Command: "uptime"}
+	h, err := d.DispatchExec(t.Context(), req, DispatchMetadata{Actor: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Detach(h)
+	if _, ok := <-h.Events; ok {
+		t.Fatal("output channel still open")
+	}
+	for range 100 {
+		d.HandleExecChunk("node", &commonv1.ExecChunk{RequestId: "same"})
+	}
+	if len(sender.sent) != 1 {
+		t.Fatal("disconnect cancelled a command")
+	}
+	if _, err := d.DispatchExec(t.Context(), req, DispatchMetadata{}); err == nil {
+		t.Fatal("reused active ID")
+	}
+	d.HandleExecTrailer("node", &commonv1.ExecTrailer{RequestId: "same", Note: "ok"})
+	select {
+	case r := <-sink.execCh:
+		if r.Actor != "alice" || r.Command != "uptime" || r.Result != "ok" {
+			t.Fatal(r)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("missing detached audit")
+	}
+	if d.getRequest("same") != nil {
+		t.Fatal("request not retired")
+	}
+}
+
+func TestAgentMissingResultExpires(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newTestDispatcher(&fakeAgentSender{})
+		h, err := d.DispatchExec(t.Context(), &ExecRequest{MachineID: "node", Command: "uptime"}, DispatchMetadata{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(operationLifetime + time.Second)
+		synctest.Wait()
+		if ev := <-h.Events; ev.Err == nil || d.getRequest(h.RequestID) != nil {
+			t.Fatalf("expected interrupted operation, got %+v", ev)
+		}
+	})
 }

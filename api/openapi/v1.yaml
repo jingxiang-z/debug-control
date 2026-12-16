@@ -70,6 +70,16 @@ components:
       - result
       - startTime
       type: object
+    Cancellation:
+      properties:
+        accepted:
+          type: boolean
+        id:
+          type: string
+      required:
+      - accepted
+      - id
+      type: object
     ErrorResponse:
       properties:
         code:
@@ -79,6 +89,27 @@ components:
       required:
       - code
       - message
+      type: object
+    ExecBody:
+      properties:
+        args:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        command:
+          type: string
+        maxOutputBytes:
+          format: int64
+          minimum: 0
+          type: integer
+        operationId:
+          type: string
+        timeoutSeconds:
+          minimum: 0
+          type: integer
+      required:
+      - command
       type: object
     Machine:
       properties:
@@ -356,3 +387,224 @@ paths:
       security:
       - BearerAuth: []
       summary: Get a machine
+  /api/v1/machines/{id}/exec:
+    post:
+      description: SSE started {id}, chunk {seq, stream (stdout or stderr), data (base64)},
+        completed {reason, exitCode, bytesStdout, bytesStderr, truncatedStdout, truncatedStderr}
+        or error {code, message}.
+      operationId: ExecCommand
+      parameters:
+      - description: Machine ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecBody'
+              description: Command and arguments. Limits default to and are capped
+                at 300 seconds and 4 MiB.
+              summary: request
+        description: Command and arguments. Limits default to and are capped at 300
+          seconds and 4 MiB.
+        required: true
+      responses:
+        "200":
+          content:
+            text/event-stream:
+              schema:
+                type: string
+          description: Server-sent events
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - BearerAuth: []
+      summary: Execute a command
+  /api/v1/machines/{id}/logs:
+    get:
+      description: Choose exactly one file or unit. SSE started {id}, chunk {seq,
+        data (base64)}, completed {reason, bytesSent, truncated} or error {code, message}.
+      operationId: GetLogs
+      parameters:
+      - description: Machine ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: File path
+        in: query
+        name: file
+        schema:
+          type: string
+      - description: Journal unit
+        in: query
+        name: unit
+        schema:
+          type: string
+      - description: Optional operation ID
+        in: query
+        name: operationId
+        schema:
+          type: string
+      - description: Number of lines, capped at 10000
+        in: query
+        name: tail
+        schema:
+          minimum: 0
+          type: integer
+      - description: RFC3339 start time
+        in: query
+        name: since
+        schema:
+          type: string
+      - description: Follow new entries
+        in: query
+        name: follow
+        schema:
+          type: boolean
+      - description: Time limit, default and maximum 300 seconds
+        in: query
+        name: maxDurationSeconds
+        schema:
+          minimum: 0
+          type: integer
+      - description: Byte limit, default and maximum 4 MiB
+        in: query
+        name: maxBytes
+        schema:
+          minimum: 0
+          type: integer
+      responses:
+        "200":
+          content:
+            text/event-stream:
+              schema:
+                type: string
+          description: Server-sent events
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - BearerAuth: []
+      summary: Read or follow logs
+  /api/v1/operations/{id}/cancel:
+    post:
+      operationId: CancelOperation
+      parameters:
+      - description: Operation ID from the started event
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cancellation'
+          description: Accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - BearerAuth: []
+      summary: Forward cancellation to the agent

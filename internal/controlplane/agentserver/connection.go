@@ -16,16 +16,42 @@ func (s *Server) SendToAgent(machine string, msg *agentv1.LinkMsg) error {
 		return status.Error(codes.InvalidArgument, "message cannot be nil")
 	}
 
+	session, err := s.Session(machine)
+	if err != nil {
+		return err
+	}
+	return session.Send(context.Background(), msg)
+}
+
+// Session pins dispatch and subsequent cancellation to the same agent connection.
+type Session interface {
+	Context() context.Context
+	Send(context.Context, *agentv1.LinkMsg) error
+}
+
+func (s *Server) Session(machine string) (Session, error) {
 	s.mu.RLock()
 	conn, ok := s.agents[machine]
 	s.mu.RUnlock()
 
 	if !ok {
-		return status.Errorf(codes.NotFound, "agent %q is not connected", machine)
+		return nil, status.Errorf(codes.NotFound, "agent %q is not connected", machine)
 	}
 
+	return conn, nil
+}
+
+func (conn *agentConnection) Context() context.Context { return conn.ctx }
+
+func (conn *agentConnection) Send(ctx context.Context, msg *agentv1.LinkMsg) error {
+	machine := conn.machine
+	if conn.ctx.Err() != nil {
+		return status.Error(codes.Unavailable, "agent disconnected")
+	}
 	// Try to send with timeout to avoid blocking indefinitely
 	select {
+	case <-ctx.Done():
+		return ctx.Err()
 	case conn.sendCh <- msg:
 		return nil
 	case <-conn.ctx.Done():

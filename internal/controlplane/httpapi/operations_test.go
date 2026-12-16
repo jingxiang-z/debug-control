@@ -1,0 +1,252 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/jingxiang-z/sreplane/internal/auth"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/dispatcher"
+	v1 "github.com/jingxiang-z/sreplane/pkg/client/v1"
+	agent "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
+	common "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
+	authz "k8s.io/api/authorization/v1"
+)
+
+type testSession struct {
+	ctx        context.Context
+	disconnect context.CancelFunc
+	sent       chan *agent.LinkMsg
+	exec       chan auditlog.ExecRecord
+	logs       chan auditlog.LogRecord
+	*dispatcher.Dispatcher
+}
+
+func (a *testSession) Session(machine string) (agentserver.Session, error) { return a, nil }
+func (a *testSession) Context() context.Context                            { return a.ctx }
+func (a *testSession) Send(_ context.Context, m *agent.LinkMsg) error      { a.sent <- m; return nil }
+func (a *testSession) RecordExec(_ context.Context, r auditlog.ExecRecord) error {
+	a.exec <- r
+	return nil
+}
+func (a *testSession) RecordLog(_ context.Context, r auditlog.LogRecord) error {
+	a.logs <- r
+	return nil
+}
+
+func operations(t *testing.T, permission string) (*testSession, *v1.Client) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	a := &testSession{ctx: ctx, disconnect: cancel, sent: make(chan *agent.LinkMsg, 10), exec: make(chan auditlog.ExecRecord, 4), logs: make(chan auditlog.LogRecord, 4)}
+	a.Dispatcher = dispatcher.New(dispatcher.Config{AgentSender: a, AuditSink: a})
+	token, err := auth.NewTokenReviewAuthenticator(auth.TokenReviewConfig{Client: tokens{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(Config{Dispatcher: a.Dispatcher, Authenticator: token, Reviewer: reviewFunc(func(spec authz.SubjectAccessReviewSpec) authz.SubjectAccessReviewStatus {
+		r := spec.ResourceAttributes
+		grant := r.Verb + " " + r.Resource
+		return authz.SubjectAccessReviewStatus{Allowed: spec.User == "alice" && (grant == permission || permission != "" && grant == "create cancellations")}
+	})})
+	ts := httptest.NewServer(h)
+	t.Cleanup(func() { cancel(); ts.Close() })
+	hc := ts.Client()
+	hc.Timeout = 4 * time.Second
+	c, err := v1.NewClient(ts.URL, v1.WithToken("valid"), v1.WithHTTPClient(hc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, c
+}
+
+func receive[T any](t *testing.T, ch <-chan T) T {
+	t.Helper()
+	select {
+	case x := <-ch:
+		return x
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for agent or audit")
+		panic("unreachable")
+	}
+}
+
+func nextEvent(t *testing.T, s *v1.Stream) *v1.Event {
+	t.Helper()
+	e, err := s.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func checkHTTP(t *testing.T, err error, want int) {
+	t.Helper()
+	var api *v1.APIError
+	if !errors.As(err, &api) || api.StatusCode != want || api.Code == "http_error" {
+		t.Fatalf("want HTTP %d, got %v", want, err)
+	}
+}
+
+func TestExecStream(t *testing.T) {
+	a, c := operations(t, "create exec")
+	opts := v1.ExecOptions{Command: "echo", Args: []string{"a b"}, OperationID: "op-1", TimeoutSeconds: 999}
+	s, err := c.Exec(t.Context(), id, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	req := receive(t, a.sent).GetExecReq()
+	if req.MachineId != id || req.Actor != "alice" || req.Args[0] != "a b" || req.TimeoutSec != 300 || req.MaxOutputBytes != 4<<20 {
+		t.Fatal(req)
+	}
+	if start := nextEvent(t, s); start.OperationID != "op-1" {
+		t.Fatal(start)
+	}
+	_, err = c.Exec(t.Context(), id, opts)
+	checkHTTP(t, err, 409)
+	// Read binary output before letting the agent finish.
+	a.HandleExecChunk(id, &common.ExecChunk{RequestId: "op-1", Seq: 3, Data: []byte{0, 255}, Stream: common.ExecStream_STDERR})
+	if ch := nextEvent(t, s); ch.Seq != 3 || ch.Stream != "stderr" || string(ch.Data) != "\x00\xff" {
+		t.Fatal(ch)
+	}
+	a.HandleExecTrailer(id, &common.ExecTrailer{RequestId: "op-1", Note: "failed", ExitCode: 7, BytesStderr: 2})
+	r := nextEvent(t, s).Completed
+	if r == nil || r.Reason != "exited" || *r.ExitCode != 7 || r.BytesStderr != 2 {
+		t.Fatal(r)
+	}
+	if _, err = s.Recv(); err != io.EOF {
+		t.Fatal(err)
+	}
+	if rec := receive(t, a.exec); rec.ExitCode != 7 || rec.Actor != "alice" {
+		t.Fatal(rec)
+	}
+	_, err = c.Cancel(t.Context(), "op-1")
+	checkHTTP(t, err, 404)
+}
+
+func TestFollowCancel(t *testing.T) {
+	a, c := operations(t, "watch logs")
+	since := time.Unix(1730000000, 0).UTC()
+	s, err := c.Logs(t.Context(), id, v1.LogOptions{JournalUnit: "kubelet", Follow: true, Since: since, Tail: 10001})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	op := nextEvent(t, s).OperationID
+	req := receive(t, a.sent).GetLogReq()
+	if req.RequestId != op || req.GetJournalUnit() != "kubelet" || req.SinceUnixMs != since.UnixMilli() || req.TailLines != 10000 || !req.Follow {
+		t.Fatal(req)
+	}
+	accepted, err := c.Cancel(t.Context(), op)
+	if err != nil || !accepted.Accepted || accepted.ID != op {
+		t.Fatal(accepted, err)
+	}
+	if receive(t, a.sent).GetCancelReq().RequestId != op {
+		t.Fatal("wrong cancellation")
+	}
+	a.HandleLogTrailer(id, &common.LogTrailer{RequestId: op, EndedReason: "canceled"})
+	if r := nextEvent(t, s).Completed; r == nil || r.Reason != "canceled" {
+		t.Fatal(r)
+	}
+	if rec := receive(t, a.logs); rec.OriginalActor != "alice" || rec.CancellationActor != "alice" {
+		t.Fatal(rec)
+	}
+}
+
+func TestDisconnectAndRejection(t *testing.T) {
+	a, c := operations(t, "get logs")
+	for _, how := range []string{"close", "reject", "disconnect"} {
+		s, err := c.Logs(t.Context(), id, v1.LogOptions{FilePath: "/a b"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		op := nextEvent(t, s).OperationID
+		if req := receive(t, a.sent).GetLogReq(); req.GetFilePath() != "/a b" {
+			t.Fatal(req)
+		}
+		switch how {
+		case "close":
+			s.Close()
+			if receive(t, a.sent).GetCancelReq().RequestId != op {
+				t.Fatal("missing cancel")
+			}
+			a.HandleLogTrailer(id, &common.LogTrailer{RequestId: op, EndedReason: "canceled"})
+			if rec := receive(t, a.logs); rec.RequestID != op {
+				t.Fatal(rec)
+			}
+			continue
+		case "reject":
+			a.HandleAgentAck(id, &common.Ack{RequestId: op, Ok: false})
+		case "disconnect":
+			a.disconnect()
+		}
+		var problem *v1.StreamError
+		if _, err := s.Recv(); !errors.As(err, &problem) {
+			t.Fatalf("%s: %v", how, err)
+		}
+	}
+}
+
+func TestExecSurvivesDisconnect(t *testing.T) {
+	a, c := operations(t, "create exec")
+	s, err := c.Exec(t.Context(), id, v1.ExecOptions{Command: "uptime"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := nextEvent(t, s).OperationID
+	receive(t, a.sent)
+	s.Close()
+	a.HandleExecTrailer(id, &common.ExecTrailer{RequestId: op, Note: "ok"})
+	if rec := receive(t, a.exec); rec.RequestID != op || rec.Result != "ok" || len(a.sent) != 0 {
+		t.Fatal(rec)
+	}
+}
+
+func TestDeniedOperations(t *testing.T) {
+	a, c := operations(t, "")
+	_, err := c.Exec(t.Context(), id, v1.ExecOptions{Command: "uptime"})
+	checkHTTP(t, err, 403)
+	if rec := receive(t, a.exec); rec.Actor != "alice" || rec.Result != "denied" {
+		t.Fatal(rec)
+	}
+	_, err = c.Logs(t.Context(), id, v1.LogOptions{FilePath: "/demo"})
+	checkHTTP(t, err, 403)
+	if rec := receive(t, a.logs); rec.Source != "file:/demo" || rec.Result != "denied" {
+		t.Fatal(rec)
+	}
+	_, err = c.Cancel(t.Context(), "unknown")
+	checkHTTP(t, err, 403)
+	if len(a.sent) > 0 {
+		t.Fatal("dispatched denied request")
+	}
+}
+
+func TestEmptyLogCompletion(t *testing.T) {
+	a, c := operations(t, "get logs")
+	s, err := c.Logs(t.Context(), id, v1.LogOptions{FilePath: "/demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	op := nextEvent(t, s).OperationID
+	a.HandleLogTrailer(id, &common.LogTrailer{RequestId: op, EndedReason: "eof"})
+	if r := nextEvent(t, s).Completed; r == nil || r.Reason != "eof" || r.BytesSent != 0 {
+		t.Fatal(r)
+	}
+}
+
+func TestInvalidOperations(t *testing.T) {
+	a, c := operations(t, "create exec")
+	for _, opts := range []v1.ExecOptions{{Command: "  "}, {Command: "uptime", OperationID: "a/b"}, {Command: "uptime", OperationID: ".."}} {
+		_, err := c.Exec(t.Context(), id, opts)
+		checkHTTP(t, err, 400)
+	}
+	if len(a.sent) > 0 {
+		t.Fatal("invalid operation reached agent")
+	}
+}

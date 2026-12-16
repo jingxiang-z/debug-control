@@ -619,7 +619,7 @@ func TestClientRunReceiveLoopDispatches(t *testing.T) {
 
 func TestClientHandleIncomingMessageUnknown(t *testing.T) {
 	client := newRuntimeTestClient(t, 0)
-	if err := client.handleIncomingMessage(&agentv1.LinkMsg{}); err != nil {
+	if err := client.handleIncomingMessage(t.Context(), &agentv1.LinkMsg{}); err != nil {
 		t.Fatalf("expected nil error for unknown message, got %v", err)
 	}
 }

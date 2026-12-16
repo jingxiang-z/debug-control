@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +15,7 @@ import (
 	"github.com/jingxiang-z/sreplane/internal/controlplane/inventory"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
 	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
+	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -132,7 +134,14 @@ func (s *Server) Exec(req *apiv1.ExecCommandReq, stream apiv1.OperatorService_Ex
 	claims, _ := auth.ClaimsFromContext(stream.Context())
 	meta := dispatcher.DispatchMetadata{Actor: claims.Actor()}
 
-	handle, err := s.dispatcher.DispatchExec(stream.Context(), req, meta)
+	handle, err := s.dispatcher.DispatchExec(stream.Context(), &dispatcher.ExecRequest{
+		MachineID:      req.MachineId,
+		OperationID:    req.RequestId,
+		Command:        req.Command,
+		Args:           req.Args,
+		TimeoutSec:     req.TimeoutSec,
+		MaxOutputBytes: req.MaxOutputBytes,
+	}, meta)
 	if err != nil {
 		return err
 	}
@@ -148,20 +157,38 @@ func (s *Server) streamExecResponses(ctx context.Context, handle *dispatcher.Str
 			return ctx.Err()
 		case event, ok := <-handle.Events:
 			if !ok {
-				return nil
+				return status.Error(codes.Unavailable, "operation interrupted")
 			}
 			if event.Err != nil {
 				return event.Err
 			}
 			if chunk := event.ExecChunk; chunk != nil {
-				resp := &apiv1.ExecEvent{Kind: &apiv1.ExecEvent_Chunk{Chunk: chunk}}
+				resp := &apiv1.ExecEvent{Kind: &apiv1.ExecEvent_Chunk{Chunk: &commonv1.ExecChunk{
+					RequestId: chunk.OperationID,
+					Stream:    commonv1.ExecStream(commonv1.ExecStream_value[strings.ToUpper(chunk.Stream)]),
+					Data:      chunk.Data,
+					Seq:       chunk.Seq,
+				}}}
 				if err := stream.Send(resp); err != nil {
 					s.dispatcher.AbortRequest(handle.RequestID, err)
 					return err
 				}
 			}
-			if trailer := event.ExecTrailer; trailer != nil {
-				resp := &apiv1.ExecEvent{Kind: &apiv1.ExecEvent_Trailer{Trailer: trailer}}
+			if trailer := event.ExecResult; trailer != nil {
+				resp := &apiv1.ExecEvent{Kind: &apiv1.ExecEvent_Trailer{Trailer: &commonv1.ExecTrailer{
+					RequestId:       trailer.OperationID,
+					ExitCode:        trailer.ExitCode,
+					Note:            trailer.Note,
+					ResolvedPath:    trailer.ResolvedPath,
+					BytesStdout:     trailer.BytesStdout,
+					BytesStderr:     trailer.BytesStderr,
+					Sha256StdoutHex: trailer.Sha256StdoutHex,
+					Sha256StderrHex: trailer.Sha256StderrHex,
+					TruncatedStdout: trailer.TruncatedStdout,
+					TruncatedStderr: trailer.TruncatedStderr,
+					StartUnixMs:     trailer.StartUnixMs,
+					EndUnixMs:       trailer.EndUnixMs,
+				}}}
 				if err := stream.Send(resp); err != nil {
 					s.dispatcher.AbortRequest(handle.RequestID, err)
 					return err
@@ -254,7 +281,17 @@ func (s *Server) Logs(req *apiv1.LogsReq, stream apiv1.OperatorService_LogsServe
 	claims, _ := auth.ClaimsFromContext(stream.Context())
 	meta := dispatcher.DispatchMetadata{Actor: claims.Actor()}
 
-	handle, err := s.dispatcher.DispatchLogs(stream.Context(), req, meta)
+	handle, err := s.dispatcher.DispatchLogs(stream.Context(), &dispatcher.LogRequest{
+		MachineID:    req.MachineId,
+		OperationID:  req.RequestId,
+		FilePath:     req.GetFilePath(),
+		JournalUnit:  req.GetJournalUnit(),
+		Follow:       req.Follow,
+		TailLines:    req.TailLines,
+		SinceUnixMs:  req.SinceUnixMs,
+		MaxDurationS: req.MaxDurationS,
+		MaxBytes:     req.MaxBytes,
+	}, meta)
 	if err != nil {
 		return err
 	}
@@ -270,20 +307,27 @@ func (s *Server) streamLogResponses(ctx context.Context, handle *dispatcher.Stre
 			return ctx.Err()
 		case event, ok := <-handle.Events:
 			if !ok {
-				return nil
+				return status.Error(codes.Unavailable, "operation interrupted")
 			}
 			if event.Err != nil {
 				return event.Err
 			}
 			if chunk := event.LogChunk; chunk != nil {
-				resp := &apiv1.LogEvent{Kind: &apiv1.LogEvent_Chunk{Chunk: chunk}}
+				resp := &apiv1.LogEvent{Kind: &apiv1.LogEvent_Chunk{Chunk: &commonv1.LogChunk{RequestId: chunk.OperationID, Seq: chunk.Seq, Data: chunk.Data}}}
 				if err := stream.Send(resp); err != nil {
 					s.dispatcher.AbortRequest(handle.RequestID, err)
 					return err
 				}
 			}
-			if trailer := event.LogTrailer; trailer != nil {
-				resp := &apiv1.LogEvent{Kind: &apiv1.LogEvent_Trailer{Trailer: trailer}}
+			if trailer := event.LogResult; trailer != nil {
+				resp := &apiv1.LogEvent{Kind: &apiv1.LogEvent_Trailer{Trailer: &commonv1.LogTrailer{
+					RequestId:   trailer.OperationID,
+					BytesSent:   trailer.BytesSent,
+					Truncated:   trailer.Truncated,
+					EndedReason: trailer.EndedReason,
+					StartUnixMs: trailer.StartUnixMs,
+					EndUnixMs:   trailer.EndUnixMs,
+				}}}
 				if err := stream.Send(resp); err != nil {
 					s.dispatcher.AbortRequest(handle.RequestID, err)
 					return err

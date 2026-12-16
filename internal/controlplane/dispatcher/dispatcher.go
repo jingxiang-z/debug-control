@@ -12,7 +12,6 @@ import (
 	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
 	agentv1 "github.com/jingxiang-z/sreplane/pkg/proto/agent/v1"
-	apiv1 "github.com/jingxiang-z/sreplane/pkg/proto/api/v1"
 	commonv1 "github.com/jingxiang-z/sreplane/pkg/proto/common/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -20,7 +19,7 @@ import (
 
 // AgentSender is implemented by types that can send messages to connected agents.
 type AgentSender interface {
-	SendToAgent(machine string, msg *agentv1.LinkMsg) error
+	Session(machine string) (agentserver.Session, error)
 }
 
 // AuditSink persists completed request metadata.
@@ -31,17 +30,18 @@ type AuditSink interface {
 
 // Event represents a response emitted by an agent for a specific request.
 type Event struct {
-	ExecChunk   *commonv1.ExecChunk
-	ExecTrailer *commonv1.ExecTrailer
-	LogChunk    *commonv1.LogChunk
-	LogTrailer  *commonv1.LogTrailer
-	Err         error
+	ExecChunk  *ExecChunk
+	ExecResult *ExecResult
+	LogChunk   *LogChunk
+	LogResult  *LogResult
+	Err        error
 }
 
 // StreamHandle exposes the request ID and event channel for a dispatched request.
 type StreamHandle struct {
 	RequestID string
 	Events    <-chan Event
+	state     *requestState
 }
 
 // DispatchMetadata carries pre-authorized identity.
@@ -59,35 +59,31 @@ const (
 const (
 	auditActorUnknown = "unknown"
 	auditWriteTimeout = 5 * time.Second
+	operationLifetime = 300*time.Second + 15*time.Second
 )
 
 type requestState struct {
 	mu        sync.Mutex // serializes delivery and closure of this request only
-	abortOnce sync.Once
-	aborted   chan struct{}
 	kind      requestKind
 	machineID string
 	events    chan Event
+	session   agentserver.Session
+	stop      func()
+	detached  bool
 	metadata  auditMetadata
 }
 
 type auditMetadata struct {
-	machine   string
-	actor     string
-	command   string
-	args      []string
-	logSource string
+	machine    string
+	actor      string
+	command    string
+	args       []string
+	logSource  string
+	canceledBy string
+	canceledAt time.Time
 }
 
-func (m auditMetadata) clone() auditMetadata {
-	clone := m
-	if m.args != nil {
-		clone.args = append([]string(nil), m.args...)
-	}
-	return clone
-}
-
-// Dispatcher routes CLI requests to connected agents and funnels agent responses back.
+// Dispatcher routes operations to connected agents and funnels agent responses back.
 type Dispatcher struct {
 	logger      *slog.Logger
 	agentSender AgentSender
@@ -127,15 +123,15 @@ func bounded[T uint32 | uint64](requested, maximum T) T {
 }
 
 // DispatchExec sends an Exec request to the target agent and returns a handle for streaming responses.
-func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq, meta DispatchMetadata) (*StreamHandle, error) {
-	if req.GetMachineId() == "" {
+func (d *Dispatcher) DispatchExec(ctx context.Context, req *ExecRequest, meta DispatchMetadata) (*StreamHandle, error) {
+	if req.MachineID == "" {
 		return nil, status.Error(codes.InvalidArgument, "machine_id is required")
 	}
-	if req.GetCommand() == "" {
+	if req.Command == "" {
 		return nil, status.Error(codes.InvalidArgument, "command is required")
 	}
 
-	requestID := req.GetRequestId()
+	requestID := req.OperationID
 	if requestID == "" {
 		requestID = uuid.NewString()
 	}
@@ -147,11 +143,11 @@ func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq
 
 	auditMeta := auditMetadata{
 		actor:   actor,
-		command: req.GetCommand(),
-		args:    copyStrings(req.GetArgs()),
+		command: req.Command,
+		args:    copyStrings(req.Args),
 	}
 
-	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindExec, auditMeta)
+	state, err := d.registerRequest(requestID, req.MachineID, requestKindExec, auditMeta)
 	if err != nil {
 		return nil, err
 	}
@@ -160,35 +156,27 @@ func (d *Dispatcher) DispatchExec(ctx context.Context, req *apiv1.ExecCommandReq
 		Kind: &agentv1.LinkMsg_ExecReq{
 			ExecReq: &agentv1.ExecReq{
 				RequestId:      requestID,
-				MachineId:      req.GetMachineId(),
-				Command:        req.GetCommand(),
-				Args:           req.GetArgs(),
-				TimeoutSec:     bounded(req.GetTimeoutSec(), 300),
-				MaxOutputBytes: bounded(req.GetMaxOutputBytes(), 4<<20),
+				MachineId:      req.MachineID,
+				Command:        req.Command,
+				Args:           req.Args,
+				TimeoutSec:     bounded(req.TimeoutSec, 300),
+				MaxOutputBytes: bounded(req.MaxOutputBytes, 4<<20),
 				Actor:          actor,
 			},
 		},
 	}
 
-	if err := d.agentSender.SendToAgent(req.GetMachineId(), msg); err != nil {
-		d.abort(requestID, state, nil)
-		return nil, err
-	}
-
-	return &StreamHandle{
-		RequestID: requestID,
-		Events:    state.events,
-	}, nil
+	return d.send(ctx, requestID, state, msg)
 }
 
 // DispatchLogs sends a Logs request to the target agent and returns a streaming handle.
-func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq, meta DispatchMetadata) (*StreamHandle, error) {
-	if req.GetMachineId() == "" {
+func (d *Dispatcher) DispatchLogs(ctx context.Context, req *LogRequest, meta DispatchMetadata) (*StreamHandle, error) {
+	if req.MachineID == "" {
 		return nil, status.Error(codes.InvalidArgument, "machine_id is required")
 	}
 
-	hasFile := req.GetFilePath() != ""
-	hasJournal := req.GetJournalUnit() != ""
+	hasFile := req.FilePath != ""
+	hasJournal := req.JournalUnit != ""
 	if !hasFile && !hasJournal {
 		return nil, status.Error(codes.InvalidArgument, "either file_path or journal_unit must be specified")
 	}
@@ -196,16 +184,16 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq, meta 
 		return nil, status.Error(codes.InvalidArgument, "file_path and journal_unit are mutually exclusive")
 	}
 
-	requestID := req.GetRequestId()
+	requestID := req.OperationID
 	if requestID == "" {
 		requestID = uuid.NewString()
 	}
 
 	source := ""
 	if hasFile {
-		source = "file:" + req.GetFilePath()
+		source = "file:" + req.FilePath
 	} else {
-		source = "journal:" + req.GetJournalUnit()
+		source = "journal:" + req.JournalUnit
 	}
 
 	actor := strings.TrimSpace(meta.Actor)
@@ -218,7 +206,7 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq, meta 
 		logSource: source,
 	}
 
-	state, err := d.registerRequest(requestID, req.GetMachineId(), requestKindLogs, auditMeta)
+	state, err := d.registerRequest(requestID, req.MachineID, requestKindLogs, auditMeta)
 	if err != nil {
 		return nil, err
 	}
@@ -227,12 +215,12 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq, meta 
 		Kind: &agentv1.LinkMsg_LogReq{
 			LogReq: &agentv1.LogReq{
 				RequestId:          requestID,
-				MachineId:          req.GetMachineId(),
-				TailLines:          min(req.GetTailLines(), 10000),
-				SinceUnixMs:        req.GetSinceUnixMs(),
-				Follow:             req.GetFollow(),
-				MaxDurationS:       bounded(req.GetMaxDurationS(), 300),
-				MaxBytes:           bounded(req.GetMaxBytes(), 4<<20),
+				MachineId:          req.MachineID,
+				TailLines:          min(req.TailLines, 10000),
+				SinceUnixMs:        req.SinceUnixMs,
+				Follow:             req.Follow,
+				MaxDurationS:       bounded(req.MaxDurationS, 300),
+				MaxBytes:           bounded(req.MaxBytes, 4<<20),
 				MaxRateBytesPerSec: 1 << 20,
 				Actor:              actor,
 			},
@@ -240,41 +228,85 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *apiv1.LogsReq, meta 
 	}
 
 	if hasFile {
-		msg.GetLogReq().Source = &agentv1.LogReq_FilePath{FilePath: req.GetFilePath()}
+		msg.GetLogReq().Source = &agentv1.LogReq_FilePath{FilePath: req.FilePath}
 	} else {
-		msg.GetLogReq().Source = &agentv1.LogReq_JournalUnit{JournalUnit: req.GetJournalUnit()}
+		msg.GetLogReq().Source = &agentv1.LogReq_JournalUnit{JournalUnit: req.JournalUnit}
 	}
 
-	if err := d.agentSender.SendToAgent(req.GetMachineId(), msg); err != nil {
-		d.abort(requestID, state, nil)
-		return nil, err
-	}
-
-	return &StreamHandle{
-		RequestID: requestID,
-		Events:    state.events,
-	}, nil
+	return d.send(ctx, requestID, state, msg)
 }
 
-// Cancel relays a cancellation request to the agent handling the requestID.
-func (d *Dispatcher) Cancel(requestID string) (bool, error) {
-	state := d.getRequest(requestID)
+func (d *Dispatcher) send(ctx context.Context, id string, state *requestState, msg *agentv1.LinkMsg) (*StreamHandle, error) {
+	session, err := d.agentSender.Session(state.machineID)
+	if err != nil {
+		d.abort(id, state, nil)
+		return nil, err
+	}
+	// The session owns the operation even after the HTTP request ends. Leave
+	// time for the agent to stop the task and report a result after its limit.
+	state.mu.Lock()
+	if d.getRequest(id) != state {
+		state.mu.Unlock()
+		return nil, status.Error(codes.Unavailable, "operation retired before dispatch")
+	}
+	state.session = session
+	err = session.Send(ctx, msg)
+	if err != nil {
+		d.finishLocked(id, state)
+		state.mu.Unlock()
+		return nil, err
+	}
+	lifetime, release := context.WithTimeout(session.Context(), operationLifetime)
+	stop := context.AfterFunc(lifetime, func() {
+		d.abort(id, state, status.Error(codes.Unavailable, "agent session or operation expired"))
+	})
+	state.stop = func() { stop(); release() }
+	state.mu.Unlock()
+	return &StreamHandle{RequestID: id, Events: state.events, state: state}, nil
+}
+
+// Cancel forwards cancellation to the original session.
+func (d *Dispatcher) Cancel(id string) (bool, error) { return d.CancelBy(id, "") }
+
+// CancelBy records who requested cancellation when the agent session accepts it.
+func (d *Dispatcher) CancelBy(id, actor string) (bool, error) {
+	state := d.getRequest(id)
 	if state == nil {
 		return false, nil
 	}
-
-	msg := &agentv1.LinkMsg{
-		Kind: &agentv1.LinkMsg_CancelReq{
-			CancelReq: &agentv1.CancelReq{
-				RequestId: requestID,
-			},
-		},
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if d.getRequest(id) != state || state.session == nil {
+		return false, nil
 	}
-
-	if err := d.agentSender.SendToAgent(state.machineID, msg); err != nil {
+	if err := state.cancel(id); err != nil {
 		return false, err
 	}
+	if actor != "" && state.metadata.canceledBy == "" {
+		state.metadata.canceledBy = actor
+		state.metadata.canceledAt = time.Now()
+	}
 	return true, nil
+}
+
+func (state *requestState) cancel(id string) error {
+	return state.session.Send(context.Background(), &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_CancelReq{CancelReq: &agentv1.CancelReq{RequestId: id}}})
+}
+
+// Detach stops delivery but keeps the request registered for the final audit.
+// Commands run to completion. Log collection ends when the reader leaves.
+func (d *Dispatcher) Detach(h *StreamHandle) {
+	state := h.state
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if d.getRequest(h.RequestID) != state || state.detached {
+		return
+	}
+	state.detached = true
+	close(state.events)
+	if state.kind == requestKindLogs && state.metadata.canceledBy == "" {
+		_ = state.cancel(h.RequestID)
+	}
 }
 
 // AbortRequest retires a local stream even if its consumer has stopped reading.
@@ -289,14 +321,15 @@ func (d *Dispatcher) AbortRequest(requestID string, err error) {
 }
 
 func (d *Dispatcher) abort(requestID string, state *requestState, err error) {
-	// Wake a blocked sender before waiting for the lock it holds.
-	state.abortOnce.Do(func() { close(state.aborted) })
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if d.getRequest(requestID) != state {
 		return
 	}
-	if err != nil {
+	if status.Code(err) == codes.Unavailable {
+		d.recordFailure(requestID, state, "interrupted")
+	}
+	if err != nil && !state.detached {
 		select {
 		case state.events <- Event{Err: err}:
 		default:
@@ -316,7 +349,6 @@ func (d *Dispatcher) registerRequest(requestID, machineID string, kind requestKi
 	metadata.machine = machineID
 
 	state := &requestState{
-		aborted:   make(chan struct{}),
 		kind:      kind,
 		machineID: machineID,
 		events:    make(chan Event, 32),
@@ -341,8 +373,8 @@ func (d *Dispatcher) deliverAgentEvent(machineID, requestID string, event Event)
 		return
 	}
 	if state.machineID != machineID ||
-		(state.kind != requestKindExec && (event.ExecChunk != nil || event.ExecTrailer != nil)) ||
-		(state.kind != requestKindLogs && (event.LogChunk != nil || event.LogTrailer != nil)) {
+		(state.kind != requestKindExec && (event.ExecChunk != nil || event.ExecResult != nil)) ||
+		(state.kind != requestKindLogs && (event.LogChunk != nil || event.LogResult != nil)) {
 		d.logger.Warn("dropping mismatched agent response", "request_id", requestID, "machine", machineID)
 		return
 	}
@@ -353,22 +385,45 @@ func (d *Dispatcher) deliverEvent(requestID string, state *requestState, event *
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	// A concurrent completion may have retired this request and reused its ID.
-	if d.getRequest(requestID) != state {
+	if d.getRequest(requestID) != state || state.session != nil && state.session.Context().Err() != nil {
 		return
 	}
-	if event.ExecTrailer != nil {
-		d.recordExecAudit(event.ExecTrailer, state.metadata.clone())
+	if event.Err != nil {
+		result := "error"
+		if status.Code(event.Err) == codes.FailedPrecondition {
+			result = "denied"
+		}
+		d.recordFailure(requestID, state, result)
 	}
-	if event.LogTrailer != nil {
-		d.recordLogAudit(event.LogTrailer, state.metadata.clone())
+	if event.ExecResult != nil {
+		d.recordExecAudit(event.ExecResult, state.metadata)
 	}
-	select {
-	case <-state.aborted:
-		return
-	case state.events <- *event:
+	if event.LogResult != nil {
+		d.recordLogAudit(event.LogResult, state.metadata)
 	}
-	if event.Err != nil || event.ExecTrailer != nil || event.LogTrailer != nil {
+	terminal := event.Err != nil || event.ExecResult != nil || event.LogResult != nil
+	if !state.detached {
+		select {
+		case state.events <- *event:
+		default:
+			// A stalled reader must never block the shared agent receive loop.
+			state.detached = true
+			close(state.events)
+			if !terminal && state.kind == requestKindLogs && state.session != nil {
+				go d.cancelDetached(requestID, state)
+			}
+		}
+	}
+	if terminal {
 		d.finishLocked(requestID, state)
+	}
+}
+
+func (d *Dispatcher) cancelDetached(id string, state *requestState) {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if d.getRequest(id) == state && state.metadata.canceledBy == "" {
+		_ = state.cancel(id)
 	}
 }
 
@@ -377,7 +432,12 @@ func (d *Dispatcher) finishLocked(requestID string, state *requestState) {
 	d.mu.Lock()
 	delete(d.requests, requestID)
 	d.mu.Unlock()
-	close(state.events)
+	if state.stop != nil {
+		state.stop()
+	}
+	if !state.detached {
+		close(state.events)
+	}
 }
 
 // --- agentserver.MessageHandler implementation ---
@@ -406,7 +466,12 @@ func (d *Dispatcher) HandleExecChunk(machineID string, chunk *commonv1.ExecChunk
 	if chunk == nil {
 		return
 	}
-	d.deliverAgentEvent(machineID, chunk.GetRequestId(), Event{ExecChunk: chunk})
+	d.deliverAgentEvent(machineID, chunk.GetRequestId(), Event{ExecChunk: &ExecChunk{
+		OperationID: chunk.RequestId,
+		Stream:      strings.ToLower(chunk.Stream.String()),
+		Data:        chunk.Data,
+		Seq:         chunk.Seq,
+	}})
 }
 
 // HandleExecTrailer streams execution completion and closes the request.
@@ -414,7 +479,20 @@ func (d *Dispatcher) HandleExecTrailer(machineID string, trailer *commonv1.ExecT
 	if trailer == nil {
 		return
 	}
-	d.deliverAgentEvent(machineID, trailer.GetRequestId(), Event{ExecTrailer: trailer})
+	d.deliverAgentEvent(machineID, trailer.GetRequestId(), Event{ExecResult: &ExecResult{
+		OperationID:     trailer.RequestId,
+		ExitCode:        trailer.ExitCode,
+		Note:            trailer.Note,
+		ResolvedPath:    trailer.ResolvedPath,
+		BytesStdout:     trailer.BytesStdout,
+		BytesStderr:     trailer.BytesStderr,
+		Sha256StdoutHex: trailer.Sha256StdoutHex,
+		Sha256StderrHex: trailer.Sha256StderrHex,
+		TruncatedStdout: trailer.TruncatedStdout,
+		TruncatedStderr: trailer.TruncatedStderr,
+		StartUnixMs:     trailer.StartUnixMs,
+		EndUnixMs:       trailer.EndUnixMs,
+	}})
 }
 
 // HandleLogChunk streams log data.
@@ -422,7 +500,7 @@ func (d *Dispatcher) HandleLogChunk(machineID string, chunk *commonv1.LogChunk) 
 	if chunk == nil {
 		return
 	}
-	d.deliverAgentEvent(machineID, chunk.GetRequestId(), Event{LogChunk: chunk})
+	d.deliverAgentEvent(machineID, chunk.GetRequestId(), Event{LogChunk: &LogChunk{OperationID: chunk.RequestId, Data: chunk.Data, Seq: chunk.Seq}})
 }
 
 // HandleLogTrailer streams log completion and closes the request.
@@ -430,19 +508,34 @@ func (d *Dispatcher) HandleLogTrailer(machineID string, trailer *commonv1.LogTra
 	if trailer == nil {
 		return
 	}
-	d.deliverAgentEvent(machineID, trailer.GetRequestId(), Event{LogTrailer: trailer})
+	d.deliverAgentEvent(machineID, trailer.GetRequestId(), Event{LogResult: &LogResult{
+		OperationID: trailer.RequestId,
+		BytesSent:   trailer.BytesSent,
+		Truncated:   trailer.Truncated,
+		EndedReason: trailer.EndedReason,
+		StartUnixMs: trailer.StartUnixMs,
+		EndUnixMs:   trailer.EndUnixMs,
+	}})
+}
+
+func (d *Dispatcher) recordFailure(requestID string, state *requestState, result string) {
+	if state.kind == requestKindExec {
+		d.recordExecAudit(&ExecResult{OperationID: requestID, Note: result, ExitCode: -1}, state.metadata)
+	} else {
+		d.recordLogAudit(&LogResult{OperationID: requestID, EndedReason: result}, state.metadata)
+	}
 }
 
 // Ensure Dispatcher implements the agentserver.MessageHandler interface.
 var _ agentserver.MessageHandler = (*Dispatcher)(nil)
 
-func (d *Dispatcher) recordExecAudit(trailer *commonv1.ExecTrailer, meta auditMetadata) {
+func (d *Dispatcher) recordExecAudit(trailer *ExecResult, meta auditMetadata) {
 	if d.auditSink == nil || trailer == nil {
 		return
 	}
 
-	start := unixMillisOrNow(trailer.GetStartUnixMs())
-	end := unixMillisOrNow(trailer.GetEndUnixMs())
+	start := unixMillisOrNow(trailer.StartUnixMs)
+	end := unixMillisOrNow(trailer.EndUnixMs)
 	if end.Before(start) {
 		end = start
 	}
@@ -452,25 +545,30 @@ func (d *Dispatcher) recordExecAudit(trailer *commonv1.ExecTrailer, meta auditMe
 		Machine:          nonEmpty(meta.machine, "unknown"),
 		Command:          meta.command,
 		Args:             meta.args,
-		Result:           normalizeExecResult(trailer.GetNote()),
-		ExitCode:         trailer.GetExitCode(),
-		BytesTransferred: clampUintToInt(trailer.GetBytesStdout() + trailer.GetBytesStderr()),
+		Result:           normalizeExecResult(trailer.Note),
+		ExitCode:         trailer.ExitCode,
+		BytesTransferred: clampUintToInt(trailer.BytesStdout + trailer.BytesStderr),
 		StartTime:        start,
 		EndTime:          end,
 		RecordedAt:       time.Now().UTC(),
-		RequestID:        trailer.GetRequestId(),
+		RequestID:        trailer.OperationID,
 	}
 
+	if meta.canceledBy != "" {
+		rec.CancellationActor = meta.canceledBy
+		rec.OriginalActor = meta.actor
+		rec.TimeToKillMs = int(time.Since(meta.canceledAt).Milliseconds())
+	}
 	d.writeExecAudit(rec)
 }
 
-func (d *Dispatcher) recordLogAudit(trailer *commonv1.LogTrailer, meta auditMetadata) {
+func (d *Dispatcher) recordLogAudit(trailer *LogResult, meta auditMetadata) {
 	if d.auditSink == nil || trailer == nil {
 		return
 	}
 
-	start := unixMillisOrNow(trailer.GetStartUnixMs())
-	end := unixMillisOrNow(trailer.GetEndUnixMs())
+	start := unixMillisOrNow(trailer.StartUnixMs)
+	end := unixMillisOrNow(trailer.EndUnixMs)
 	if end.Before(start) {
 		end = start
 	}
@@ -479,14 +577,19 @@ func (d *Dispatcher) recordLogAudit(trailer *commonv1.LogTrailer, meta auditMeta
 		Actor:            nonEmpty(meta.actor, auditActorUnknown),
 		Machine:          nonEmpty(meta.machine, "unknown"),
 		Source:           nonEmpty(meta.logSource, "unknown"),
-		Result:           normalizeLogResult(trailer.GetEndedReason()),
-		BytesTransferred: clampUintToInt(trailer.GetBytesSent()),
+		Result:           normalizeLogResult(trailer.EndedReason),
+		BytesTransferred: clampUintToInt(trailer.BytesSent),
 		StartTime:        start,
 		EndTime:          end,
 		RecordedAt:       time.Now().UTC(),
-		RequestID:        trailer.GetRequestId(),
+		RequestID:        trailer.OperationID,
 	}
 
+	if meta.canceledBy != "" {
+		rec.CancellationActor = meta.canceledBy
+		rec.OriginalActor = meta.actor
+		rec.TimeToKillMs = int(time.Since(meta.canceledAt).Milliseconds())
+	}
 	d.writeLogAudit(rec)
 }
 
@@ -574,4 +677,14 @@ func clampUintToInt(value uint64) int64 {
 		return math.MaxInt64
 	}
 	return int64(value)
+}
+
+// RecordDenied records verified identity and request metadata without dispatching work.
+func (d *Dispatcher) RecordDenied(op Attempt) {
+	now := time.Now().UTC()
+	if op.Source != "" {
+		d.writeLogAudit(auditlog.LogRecord{RequestID: op.OperationID, Actor: op.Actor, Machine: op.MachineID, Source: op.Source, Result: "denied", StartTime: now, EndTime: now, RecordedAt: now})
+		return
+	}
+	d.writeExecAudit(auditlog.ExecRecord{RequestID: op.OperationID, Actor: op.Actor, Machine: op.MachineID, Command: op.Command, Args: op.Args, Result: "denied", ExitCode: -1, StartTime: now, EndTime: now, RecordedAt: now})
 }

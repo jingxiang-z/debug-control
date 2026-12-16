@@ -10,8 +10,9 @@ import (
 
 type app struct {
 	*options
-	stdout io.Writer
-	stderr io.Writer
+	stdout   io.Writer
+	stderr   io.Writer
+	exitCode int
 }
 
 // Run executes a single invocation with independent flags and I/O.
@@ -26,7 +27,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
 		return 1
 	}
-	return 0
+	return cli.exitCode
 }
 
 func (a *app) rootCommand() *cobra.Command {

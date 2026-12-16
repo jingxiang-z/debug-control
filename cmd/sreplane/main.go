@@ -133,7 +133,7 @@ func main() {
 		os.Exit(1)
 	}
 	gin.SetMode(gin.ReleaseMode)
-	httpCfg := httpapi.Config{MachineClient: machineClient, Authenticator: tokenAuthenticator, Reviewer: reviewer}
+	httpCfg := httpapi.Config{Dispatcher: dispatch, MachineClient: machineClient, Authenticator: tokenAuthenticator, Reviewer: reviewer}
 	if auditStore != nil {
 		httpCfg.AuditStore = auditStore
 	}

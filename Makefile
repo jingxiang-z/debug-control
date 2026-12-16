@@ -43,12 +43,13 @@ manifests:
 
 .PHONY: openapi sdk verify-openapi
 
+# Swaggo applies @Produce to errors too. Pre-stream failures always return JSON.
 openapi:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 		go run github.com/swaggo/swag/v2/cmd/swag@$(SWAG_VERSION) init \
 			--v3.1 --parseInternal --outputTypes yaml -d internal/controlplane/httpapi -g server.go -o "$$tmp"; \
 		mkdir -p "$(dir $(OPENAPI_SPEC))"; \
-		cp "$$tmp/swagger.yaml" "$(OPENAPI_SPEC)"
+		awk '/^        "[0-9][0-9][0-9]":/ { failure = ($$1 ~ /^"[45]/) } failure { sub("text/event-stream:", "application/json:") } {print}' "$$tmp/swagger.yaml" > "$(OPENAPI_SPEC)"
 
 sdk: openapi
 	@mkdir -p "$(dir $(OPENAPI_CLIENT))"

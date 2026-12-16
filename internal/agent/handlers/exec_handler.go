@@ -85,13 +85,13 @@ func (h *ExecHandler) HandleExecReq(ctx context.Context, req *agentv1.ExecReq) e
 	}
 
 	// Execute in goroutine
-	go h.executeCommand(execCtx, req)
+	go h.executeCommand(ctx, execCtx, req)
 
 	return nil
 }
 
 // executeCommand runs the command and sends results.
-func (h *ExecHandler) executeCommand(ctx context.Context, req *agentv1.ExecReq) {
+func (h *ExecHandler) executeCommand(session, ctx context.Context, req *agentv1.ExecReq) {
 	requestID := req.GetRequestId()
 	defer h.cleanupExec(requestID)
 
@@ -144,7 +144,7 @@ func (h *ExecHandler) executeCommand(ctx context.Context, req *agentv1.ExecReq) 
 	select {
 	case h.sendCh <- trailerMsg:
 		h.logger.Info("sent exec trailer", "request_id", requestID, "exit_code", trailer.ExitCode)
-	case <-ctx.Done():
+	case <-session.Done():
 		h.logger.Warn("context cancelled while sending trailer", "request_id", requestID)
 	}
 }
@@ -173,6 +173,9 @@ func (h *ExecHandler) sendNack(requestID string, reason string) error {
 func (h *ExecHandler) cleanupExec(requestID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if op := h.activeExecs[requestID]; op != nil {
+		op.cancel()
+	}
 	delete(h.activeExecs, requestID)
 }
 

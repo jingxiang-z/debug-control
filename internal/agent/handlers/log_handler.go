@@ -97,13 +97,13 @@ func (h *LogHandler) HandleLogReq(ctx context.Context, req *agentv1.LogReq) erro
 	}
 
 	// 4. Stream logs in goroutine
-	go h.streamLogs(logCtx, req)
+	go h.streamLogs(ctx, logCtx, req)
 
 	return nil
 }
 
 // streamLogs runs the log streaming and sends the trailer.
-func (h *LogHandler) streamLogs(ctx context.Context, req *agentv1.LogReq) {
+func (h *LogHandler) streamLogs(session, ctx context.Context, req *agentv1.LogReq) {
 	requestID := req.GetRequestId()
 	defer h.cleanupLog(requestID)
 
@@ -158,7 +158,11 @@ func (h *LogHandler) streamLogs(ctx context.Context, req *agentv1.LogReq) {
 	trailerMsg := &agentv1.LinkMsg{
 		Kind: &agentv1.LinkMsg_LogTrailer{LogTrailer: trailer},
 	}
-	h.sendCh <- trailerMsg
+	select {
+	case h.sendCh <- trailerMsg:
+	case <-session.Done():
+		return
+	}
 	h.logger.Info("sent log trailer",
 		"request_id", requestID,
 		"ended_reason", trailer.EndedReason,
@@ -190,6 +194,9 @@ func (h *LogHandler) sendNack(requestID string, reason string) error {
 func (h *LogHandler) cleanupLog(requestID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if op := h.activeLogs[requestID]; op != nil {
+		op.cancel()
+	}
 	delete(h.activeLogs, requestID)
 }
 

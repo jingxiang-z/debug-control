@@ -13,9 +13,16 @@ import (
 // handleIncomingMessage processes a single message received from an agent.
 // The machineID is already known from gRPC metadata, so we use it for all message handling.
 func (s *Server) handleIncomingMessage(msg *agentv1.LinkMsg, machineID string, peerAddr string, sendCh chan *agentv1.LinkMsg) error {
-	switch {
-	case msg.GetStatus() != nil:
+	if msg.GetStatus() != nil {
 		return s.handleStatus(msg.GetStatus(), machineID, peerAddr)
+	}
+	// Serialize operation delivery with replacement of this machine's session.
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if conn := s.agents[machineID]; conn == nil || conn.sendCh != sendCh {
+		return nil
+	}
+	switch {
 	case msg.GetAck() != nil:
 		return s.handleAck(msg.GetAck(), machineID)
 	case msg.GetError() != nil:

@@ -38,18 +38,35 @@ The Helm chart applies the [PostgreSQL audit migrations](charts/sreplane/files/m
 
 **Development only** — HTTP and gRPC are plaintext. Both operator APIs require Kubernetes bearer tokens. The agent stream does not yet authenticate machine identity. Keep the deployment isolated and use loopback for local access.
 
-## REST API for inventory and audits
+## REST API
 
-The HTTP listener defaults to `-http-listen=127.0.0.1:8080`. The [OpenAPI document](api/openapi/v1.yaml) covers the four REST operations below. The gRPC listener (`-listen`) continues to serve agents, legacy operator clients and the `exec`, `logs` and `cancel` CLI commands.
+The HTTP listener defaults to `-http-listen=127.0.0.1:8080`. The [OpenAPI document](api/openapi/v1.yaml) covers all seven operations used by `srectl`. The gRPC listener (`-listen`) continues to serve agents and legacy operator clients.
 
 - `GET /api/v1/machines` accepts `labelSelector`, `q`, `pageSize` and `pageToken`. Page size defaults to 50 and is capped at 1000. The case-insensitive `q` filter matches IDs and label values within a Kubernetes page. Follow `nextPageToken` even when `items` is empty.
 - `GET /api/v1/machines/{id}` takes the full `id` from a list item. The server omits `lastSeen` until a heartbeat arrives.
 - `GET /api/v1/audits` returns the newest records first. Exact filters for `actor`, `machineId` and `action` (`exec` or `logs`) apply before pagination. The default `pageSize` is 50 and the maximum is 500. Pass `nextPageToken` as `pageToken` with the same filters to continue.
 - `GET /api/v1/audits/{id}` takes the record UUID from the list. Several records may share an `operationId`. Both audit endpoints return HTTP 503 when storage is disabled.
+- `POST /api/v1/machines/{id}/exec` accepts a JSON command and argument vector. It streams stdout and stderr separately.
+- `GET /api/v1/machines/{id}/logs` accepts one of `file` or `unit`. Set `follow=true` to watch new entries.
+- `POST /api/v1/operations/{id}/cancel` returns HTTP 202 when the agent session accepts the cancellation for delivery. Read the original stream for the outcome.
+
+Exec and logs use [server-sent events](docs/design/v1/api.md#streaming). The first event identifies the operation. The Go SDK decodes binary chunks and returns a completion or an error. A dropped connection stops log collection. Commands continue until completion, cancellation or timeout. The SDK never reconnects automatically.
 
 See the [local REST example](dev/README.md#rest-api) for authentication and port forwarding. After changing Gin handlers or Swaggo annotations, run `make sdk` to regenerate the OpenAPI 3.1 document and [internal Go client](internal/openapi/v1/client.gen.go). Run `make verify-generated` to check both REST and Kubernetes artifacts for drift. The [public Go SDK](pkg/client/v1) wraps the generated client.
 
-Inventory and audit commands use REST. Replace `machines list` with `get machines` and `machines get ID` with `describe machine ID`. Replace `audit list --machine ID` with `get audits --machine-id ID`. Use `get audit UUID` or `describe audit UUID` to inspect one record.
+All CLI commands use REST. Replace `machines list` with `get machines` and `machines get ID` with `describe machine ID`. Replace `audit list --machine ID` with `get audits --machine-id ID`. Use `get audit UUID` or `describe audit UUID` to inspect one record.
+
+Pass the machine ID as the first argument to `exec` and `logs`. Use `--unit` for journal logs and `--operation-id` to choose a cancellation ID. Run `srectl COMMAND --help` to see the available flags.
+
+```sh
+srectl exec "$MACHINE_ID" -- uptime
+srectl logs "$MACHINE_ID" --unit kubelet --tail 100 -f
+srectl cancel "$OPERATION_ID"
+```
+
+The CLI prints the operation ID to stderr, routes command output to the corresponding local streams and preserves command exit codes. Ctrl-C attempts cancellation before closing the stream.
+
+### Go SDK
 
 ```go
 client, err := v1.NewClient(origin, v1.WithToken(token))
@@ -89,7 +106,7 @@ configuration.
 
 ## Configuration
 
-- `SRECTL_API_URL` (`--api-url`, default `http://127.0.0.1:8080`) selects the REST endpoint for inventory and audits. `SRECTL_SERVER` (`--server`) selects the gRPC endpoint for exec, logs and cancel.
+- `SRECTL_API_URL` (`--api-url`, default `http://127.0.0.1:8080`) selects the API origin for all commands. Remove `SRECTL_SERVER` and `--server` from older scripts.
 - `srectl` reads `SRECTL_TOKEN`, `SRECTL_KUBECONFIG`, `SRECTL_TIMEOUT`, `SRECTL_CONNECT_TIMEOUT` and `SRECTL_OUTPUT`.
 - `sreplane` uses the `sreplane.io/v1` Kubernetes API group. Its default PostgreSQL database is `sreplane`. Set `-audit-dsn` to select a database.
 - `sred` stores its local audit queue at `/var/lib/sred/audit.queue`.

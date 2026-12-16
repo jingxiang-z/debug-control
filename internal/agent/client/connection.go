@@ -99,7 +99,7 @@ func (c *Client) runReceiveLoop(ctx context.Context, errCh chan error) {
 			return
 		}
 
-		if err := c.handleIncomingMessage(msg); err != nil {
+		if err := c.handleIncomingMessage(ctx, msg); err != nil {
 			c.logger.Error("failed to handle message", "err", err)
 			// Don't terminate on handler errors, just log them
 		}
@@ -107,13 +107,13 @@ func (c *Client) runReceiveLoop(ctx context.Context, errCh chan error) {
 }
 
 // handleIncomingMessage processes messages received from the control plane.
-func (c *Client) handleIncomingMessage(msg *agentv1.LinkMsg) error {
+func (c *Client) handleIncomingMessage(ctx context.Context, msg *agentv1.LinkMsg) error {
 	switch {
 	case msg.GetExecReq() != nil:
-		return c.execHandler.HandleExecReq(c.ctx, msg.GetExecReq())
+		return c.execHandler.HandleExecReq(ctx, msg.GetExecReq())
 
 	case msg.GetLogReq() != nil:
-		return c.logHandler.HandleLogReq(c.ctx, msg.GetLogReq())
+		return c.logHandler.HandleLogReq(ctx, msg.GetLogReq())
 
 	case msg.GetCancelReq() != nil:
 		return c.cancelHandler.HandleCancelReq(msg.GetCancelReq())

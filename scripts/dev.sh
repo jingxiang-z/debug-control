@@ -30,7 +30,6 @@ write_env() {
   token=$(kubectl -n "$NAMESPACE" create token sreplane-admin --duration=24h)
   {
     printf 'export SRECTL_API_URL=%q\n' 'http://127.0.0.1:8080'
-    printf 'export SRECTL_SERVER=%q\n' '127.0.0.1:18443'
     printf 'export SRECTL_TOKEN=%q\n' "$token"
     printf 'export KUBECONFIG=%q\n' "$KUBECONFIG"
     printf 'export DOCKER_CONFIG=%q\n' "$DOCKER_CONFIG"

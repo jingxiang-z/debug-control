@@ -6,10 +6,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jingxiang-z/sreplane/internal/auth"
+	"github.com/jingxiang-z/sreplane/internal/controlplane/dispatcher"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/k8sclient"
 )
 
 type Config struct {
+	Dispatcher    *dispatcher.Dispatcher
 	Authenticator auth.Authenticator
 	Reviewer      auth.SubjectAccessReviewer
 	MachineClient k8sclient.MachineClient
@@ -44,6 +46,9 @@ func New(cfg Config) *gin.Engine {
 	api.GET("/machines/:id", s.getMachine)
 	api.GET("/audits", s.listAudits)
 	api.GET("/audits/:id", s.getAudit)
+	api.POST("/machines/:id/exec", s.execCommand)
+	api.GET("/machines/:id/logs", s.getLogs)
+	api.POST("/operations/:id/cancel", s.cancelOperation)
 	return r
 }
 
