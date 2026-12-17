@@ -54,3 +54,25 @@ type LogResult struct {
 	StartUnixMs int64
 	EndUnixMs   int64
 }
+
+// Event represents a response emitted by an agent for a specific request.
+type Event struct {
+	auditID    string
+	ExecChunk  *ExecChunk
+	ExecResult *ExecResult
+	LogChunk   *LogChunk
+	LogResult  *LogResult
+	Err        error
+}
+
+// StreamHandle exposes the request ID and event channel for a dispatched request.
+type StreamHandle struct {
+	RequestID string
+	Events    <-chan Event
+	state     *requestState
+}
+
+// DispatchMetadata carries pre-authorized identity.
+type DispatchMetadata struct {
+	Actor string
+}

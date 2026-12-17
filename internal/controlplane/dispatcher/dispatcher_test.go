@@ -201,9 +201,16 @@ func TestDispatcherRecordsExecAudit(t *testing.T) {
 		Args:      []string{"-a"},
 	}
 
-	handle, err := d.DispatchExec(context.Background(), req, DispatchMetadata{Actor: "alice"})
+	handle, err := d.DispatchExec(context.Background(), req, DispatchMetadata{Actor: "  alice  "})
 	if err != nil {
 		t.Fatalf("DispatchExec failed: %v", err)
+	}
+
+	// The asynchronous agent sender and audit must use the same snapshot.
+	req.Args[0] = "mutated"
+	msg := sender.sent[0].GetExecRequest()
+	if handle.RequestID == "" || msg.RequestId != handle.RequestID || msg.Actor != "alice" || len(msg.Args) != 1 || msg.Args[0] != "-a" {
+		t.Fatalf("unexpected agent request: %v", msg)
 	}
 
 	d.HandleExecResult("machine-a", &agentv1.ExecResult{
@@ -221,6 +228,9 @@ func TestDispatcherRecordsExecAudit(t *testing.T) {
 	case rec := <-sink.execCh:
 		if rec.Actor != "alice" {
 			t.Fatal("missing actor")
+		}
+		if rec.RequestID != handle.RequestID || len(rec.Args) != 1 || rec.Args[0] != "-a" {
+			t.Fatalf("audit differs from dispatched request: %+v", rec)
 		}
 		if rec.Command != "uname" {
 			t.Fatalf("expected command to be uname, got %s", rec.Command)
@@ -366,13 +376,13 @@ func TestDispatcherLateCompletionCannotRetireReusedID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.abort("id", old, context.Canceled)
+	d.abort(old, context.Canceled)
 	current, err := d.registerRequest("id", "second", requestKindLogs, auditMetadata{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Simulate a response validated just before the first request was aborted.
-	d.deliverEvent("id", old, &Event{ExecResult: &ExecResult{OperationID: "id"}})
+	d.deliverEvent(old, Event{ExecResult: &ExecResult{OperationID: "id"}})
 	if d.getRequest("id") != current || len(current.events) != 0 {
 		t.Fatal("late completion affected the new request")
 	}
@@ -412,7 +422,7 @@ func TestAbortRequestWithFullBuffer(t *testing.T) {
 						t.Fatal("slow reader stalled the agent")
 					}
 				}
-				go d.abort("id", state, context.Canceled)
+				go d.abort(state, context.Canceled)
 				synctest.Wait()
 				if d.getRequest("id") != nil {
 					t.Error("abort blocked on a full buffer")
@@ -441,7 +451,7 @@ func TestConcurrentAbortRequest(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Go(func() { d.abort("id", state, context.Canceled) })
+		wg.Go(func() { d.abort(state, context.Canceled) })
 	}
 	wg.Wait()
 	if ev, ok := <-state.events; !ok || ev.Err != context.Canceled {
@@ -528,4 +538,28 @@ func TestAgentMissingResultExpires(t *testing.T) {
 			t.Fatalf("expected interrupted operation, got %+v", ev)
 		}
 	})
+}
+
+func TestStaleLogHandleCannotDetachReusedID(t *testing.T) {
+	sender := &fakeAgentSender{}
+	d := newTestDispatcher(sender)
+	req := &LogRequest{MachineID: "node", OperationID: "same", FilePath: "/app.log"}
+	old, err := d.DispatchLogs(t.Context(), req, DispatchMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.HandleLogResult("node", &agentv1.LogResult{RequestId: req.OperationID, EndedReason: "eof"})
+	current, err := d.DispatchLogs(t.Context(), req, DispatchMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	d.Detach(old)
+	if len(sender.sent) != 2 {
+		t.Fatal("stale handle canceled the new request")
+	}
+	d.HandleLogResult("node", &agentv1.LogResult{RequestId: req.OperationID, EndedReason: "eof"})
+	if ev := <-current.Events; ev.LogResult == nil || ev.LogResult.EndedReason != "eof" {
+		t.Fatal("stale handle interrupted the new stream")
+	}
 }

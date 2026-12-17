@@ -18,11 +18,11 @@ type deliveryStore interface {
 	CompleteAudit(context.Context, auditlog.Outcome) error
 }
 
-func (d *Dispatcher) prepareAudit(ctx context.Context, id string, state *requestState, msg *agentv1.LinkMsg) error {
+func (d *Dispatcher) prepareAudit(ctx context.Context, state *requestState, msg *agentv1.LinkMsg) error {
 	meta := &state.metadata
 	meta.deliveryID = uuid.NewString()
 	meta.session = state.session
-	pending := auditlog.Pending{ID: meta.deliveryID, Machine: meta.machine, RequestID: id, Actor: meta.actor, Command: meta.command, Args: meta.args, Source: meta.logSource}
+	pending := auditlog.Pending{ID: meta.deliveryID, Machine: meta.machine, RequestID: state.id, Actor: meta.actor, Command: meta.command, Args: meta.args, Source: meta.logSource}
 	if state.kind == requestKindExec {
 		pending.Action = "exec"
 		msg.GetExecRequest().AuditId = pending.ID
@@ -33,6 +33,10 @@ func (d *Dispatcher) prepareAudit(ctx context.Context, id string, state *request
 	ctx, cancel := context.WithTimeout(ctx, auditWriteTimeout)
 	defer cancel()
 	return d.delivery.BeginAudit(ctx, pending)
+}
+
+func (d *Dispatcher) discardAudit(id, deliveryID string) {
+	go d.persistAudit(func(ctx context.Context) error { return d.delivery.DiscardAudit(ctx, deliveryID) }, id, "discard")
 }
 
 func (d *Dispatcher) complete(session agentserver.Session, o auditlog.Outcome) {
