@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jingxiang-z/sreplane/internal/agent/audit"
@@ -767,4 +768,34 @@ func TestRejectWrongMachine(t *testing.T) {
 			t.Fatal(ack)
 		}
 	}
+}
+
+func TestAuditPersistenceWhileDisconnected(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := audit.QueueConfig{FilePath: filepath.Join(t.TempDir(), "audit.queue")}
+		q, err := audit.NewQueue(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(cfg.FilePath, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.Enqueue(&audit.Record{ID: "pending", Type: audit.RecordTypeLog, LogResult: &agentv1.LogResult{AuditId: "pending"}}); err == nil {
+			t.Fatal("expected failed disk write")
+		}
+		c := &Client{auditQueue: q, logger: slog.Default()}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go c.runAuditPersistence(ctx)
+		synctest.Wait()
+		if err := os.Remove(cfg.FilePath); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(6 * time.Second)
+		synctest.Wait()
+		restarted, err := audit.NewQueue(cfg)
+		if err != nil || restarted.Size() != 1 || restarted.Peek(1)[0].ID != "pending" {
+			t.Fatalf("missing offline recovery: %v", err)
+		}
+	})
 }

@@ -2,6 +2,8 @@ package audit
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -84,5 +86,74 @@ func TestReplayFailureAndConcurrentAck(t *testing.T) {
 	u.uploadBatch()
 	if q.Size() != 0 {
 		t.Fatal("acknowledged result requeued")
+	}
+}
+
+func TestReplayCheckpointsOncePerBatch(t *testing.T) {
+	cfg := QueueConfig{FilePath: filepath.Join(t.TempDir(), "audit.queue")}
+	q, err := NewQueue(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range batchSize + 1 {
+		id := fmt.Sprint(i)
+		if err := q.Enqueue(&Record{ID: id, Type: RecordTypeLog, LogResult: &agentv1.LogResult{AuditId: id}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := os.Stat(cfg.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sends := 0
+	u, err := NewUploader(UploaderConfig{Queue: q, SendFunc: func(*agentv1.LinkMsg) error {
+		sends++
+		if current, err := os.Stat(cfg.FilePath); err != nil || !os.SameFile(before, current) {
+			t.Fatalf("queue rewritten mid-batch: %v", err)
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.uploadBatch()
+	if sends != batchSize {
+		t.Fatal(sends)
+	}
+	restarted, err := NewQueue(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restarted.Size() != batchSize+1 {
+		t.Fatal("lost unacknowledged records")
+	}
+	for i, r := range restarted.Peek(batchSize + 1) {
+		if i < batchSize && (r.Attempts != 1 || r.LastAttempt == 0) || i == batchSize && r.Attempts != 0 {
+			t.Fatalf("wrong attempt count after restart on record %d: %d", i, r.Attempts)
+		}
+	}
+}
+
+func TestAttemptDoesNotUpdateReplacement(t *testing.T) {
+	q, err := NewQueue(QueueConfig{FilePath: filepath.Join(t.TempDir(), "audit.queue")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := &Record{ID: "id"}
+	if err := q.Enqueue(old); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Acknowledge(old.ID); err != nil {
+		t.Fatal(err)
+	}
+	newRecord := &Record{ID: old.ID}
+	if err := q.Enqueue(newRecord); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.markAttempts([]*Record{old}); err != nil {
+		t.Fatal(err)
+	}
+	if newRecord.Attempts != 0 {
+		t.Fatal("retry metadata crossed acknowledgment")
 	}
 }

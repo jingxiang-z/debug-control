@@ -113,7 +113,7 @@ configuration.
 - `SRECTL_API_URL` (`--api-url`, default `http://127.0.0.1:8080`) selects the API origin for all commands. Remove `SRECTL_SERVER` and `--server` from older scripts.
 - `srectl` reads `SRECTL_TOKEN`, `SRECTL_KUBECONFIG`, `SRECTL_TIMEOUT`, `SRECTL_CONNECT_TIMEOUT` and `SRECTL_OUTPUT`.
 - `sreplane` uses the `sreplane.io/v1` Kubernetes API group. Its default PostgreSQL database is `sreplane`. Set `-audit-dsn` to select a database.
-- `sred` sends a heartbeat every 30 seconds. The backend closes a session after 90 seconds without a heartbeat. Session loss cancels active work. The agent reconnects and retries [unconfirmed audit results](docs/design/v1/audit.md#delivery-guarantees) from `/var/lib/sred/audit.queue`. It never replays commands.
+- `sred` sends a heartbeat every 30 seconds. The backend closes a session after 90 seconds without a heartbeat. Session loss cancels active work. The agent reconnects and retries [unconfirmed audit results](docs/design/v1/audit.md#delivery-guarantees) from `/var/lib/sred/audit.queue`. It never replays commands. The agent preserves damaged queue entries for inspection and continues uploading valid results. See [audit recovery limits](docs/design/v1/audit.md#recovery-limits) for disk failures and queue capacity.
 
 ## License
 

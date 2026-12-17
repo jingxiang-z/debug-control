@@ -84,7 +84,7 @@ func (u *Uploader) Start(ctx context.Context) error {
 
 // A successful send can still be lost before commit. Only AuditAck retires a record.
 func (u *Uploader) uploadBatch() {
-	sent := 0
+	attempted := make([]*Record, 0, batchSize)
 	for _, r := range u.queue.Peek(u.queue.Size()) {
 		if r.LastAttempt != 0 {
 			delay := min(initialRetryDelay<<min(max(r.Attempts-1, 0), 9), maxRetryDelay)
@@ -97,27 +97,29 @@ func (u *Uploader) uploadBatch() {
 		if msg == nil {
 			continue
 		}
-		err := u.sendFunc(msg)
-		if saveErr := u.queue.markAttempt(r); saveErr != nil && u.logger != nil {
-			u.logger.Warn("saving audit retry", "err", saveErr)
-		}
-		if err != nil {
+		attempted = append(attempted, r)
+		if err := u.sendFunc(msg); err != nil {
 			if u.logger != nil {
 				u.logger.Warn("sending audit retry", "err", err)
 			}
-			return
+			break
 		}
-		sent++
-		if sent >= batchSize {
-			return
+		if len(attempted) == batchSize {
+			break
 		}
+	}
+	if len(attempted) == 0 {
+		return
+	}
+	if err := u.queue.markAttempts(attempted); err != nil && u.logger != nil {
+		u.logger.Warn("saving audit retries", "err", err)
 	}
 }
 
 func recordToMessage(r *Record) *agentv1.LinkMsg {
 	replay := &agentv1.AuditReplay{}
 	switch {
-	case r.ID == "":
+	case r.raw != nil || r.ID == "":
 		return nil
 	case r.Type == RecordTypeExec && r.ExecResult.GetAuditId() == r.ID:
 		replay.Result = &agentv1.AuditReplay_ExecResult{ExecResult: r.ExecResult}

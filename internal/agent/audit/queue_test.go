@@ -172,7 +172,7 @@ func TestQueue_RetryUpload(t *testing.T) {
 	if err := q.Enqueue(record); err != nil {
 		t.Fatal(err)
 	}
-	if err := q.markAttempt(record); err != nil {
+	if err := q.markAttempts([]*Record{record}); err != nil {
 		t.Fatalf("failed to mark record as failed: %v", err)
 	}
 
@@ -190,68 +190,108 @@ func TestQueue_RetryUpload(t *testing.T) {
 	}
 }
 
-func TestQueue_LoadSkipsInvalidRecords(t *testing.T) {
-	tmpDir := t.TempDir()
-	queuePath := filepath.Join(tmpDir, "seed.queue")
-
+func TestQueuePreservesDamagedAndLegacyLines(t *testing.T) {
+	cfg := QueueConfig{FilePath: filepath.Join(t.TempDir(), "audit.queue"), MaxSize: 5}
 	lines := []string{
-		`{"id":"valid-exec","type":"exec","exec_trailer":{"request_id":"valid-exec"}}`,
-		`this is not json`,
-		`{"id":"valid-log","type":"log","log_trailer":{"request_id":"valid-log"}}`,
+		`{"id":"legacy","type":"exec","unknown_field":"keep"}`,
+		`{"id":"damaged","attempts":"bad","type":"exec","exec_trailer":{"audit_id":"damaged"}}`,
+		strings.Repeat("x", 80<<10),
+		`{"id":"valid","type":"log","log_trailer":{"audit_id":"valid"}}`,
+		`{"truncated":`,
 	}
-	if err := os.WriteFile(queuePath, []byte(strings.Join(lines, "\n")), 0644); err != nil {
-		t.Fatalf("failed to seed queue file: %v", err)
+	if err := os.WriteFile(cfg.FilePath, []byte(strings.Join(lines, "\n")), 0600); err != nil {
+		t.Fatal(err)
 	}
-
-	q, err := NewQueue(QueueConfig{
-		MaxSize:  5,
-		FilePath: queuePath,
-	})
+	q, err := NewQueue(cfg)
 	if err != nil {
-		t.Fatalf("NewQueue failed: %v", err)
+		t.Fatal(err)
 	}
-
-	if size := q.Size(); size != 2 {
-		t.Fatalf("expected 2 valid records loaded, got %d", size)
+	if q.Size() != 5 || q.Reserve("new") {
+		t.Fatal("missing preserved entries")
+	}
+	u, err := NewUploader(UploaderConfig{Queue: q, SendFunc: func(m *agentv1.LinkMsg) error {
+		if id := m.GetAuditReplay().GetLogResult().GetAuditId(); id != "valid" {
+			t.Fatalf("unexpected replay %q", id)
+		}
+		return q.Acknowledge("valid")
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.uploadBatch()
+	data, err := os.ReadFile(cfg.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != strings.Join([]string{lines[0], lines[1], lines[2], lines[4], ""}, "\n") {
+		t.Fatal("lost or changed unreplayable lines")
+	}
+	q, err = NewQueue(cfg)
+	if err != nil || q.Size() != 4 || !q.Reserve("new") {
+		t.Fatalf("unexpected queue after restart: %v", err)
 	}
 }
 
-func TestQueue_PersistLockedError(t *testing.T) {
-	tmpDir := t.TempDir()
-	queuePath := filepath.Join(tmpDir, "test.queue")
-	q, err := NewQueue(QueueConfig{
-		MaxSize:  10,
-		FilePath: queuePath,
-	})
+func TestQueueRetriesFailedSnapshots(t *testing.T) {
+	cfg := QueueConfig{FilePath: filepath.Join(t.TempDir(), "audit.queue")}
+	q, err := NewQueue(cfg)
 	if err != nil {
-		t.Fatalf("failed to create queue: %v", err)
+		t.Fatal(err)
 	}
-
-	record := &Record{
-		ID:   "persist",
-		Type: RecordTypeExec,
-		ExecResult: &agentv1.ExecResult{
-			RequestId: "persist",
-		},
+	// A directory at the destination forces rename to fail even when running as root.
+	block := func() {
+		t.Helper()
+		if err := os.Mkdir(cfg.FilePath, 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := q.Enqueue(record); err != nil {
-		t.Fatalf("failed to enqueue record: %v", err)
+	recoverDisk := func() {
+		t.Helper()
+		if err := os.Remove(cfg.FilePath); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.Flush(); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	roDir := filepath.Join(tmpDir, "ro")
-	if err := os.Mkdir(roDir, 0500); err != nil {
-		t.Fatalf("failed to create read-only dir: %v", err)
+	block()
+	record := &Record{ID: "a", Type: RecordTypeExec, ExecResult: &agentv1.ExecResult{AuditId: "a"}}
+	if err := q.Enqueue(record); err == nil || q.Size() != 1 {
+		t.Fatal("failed enqueue must retain result in memory and report failure")
 	}
-	t.Cleanup(func() {
-		_ = os.Chmod(roDir, 0700)
-	})
+	recoverDisk()
+	q, err = NewQueue(cfg)
+	if err != nil || q.Size() != 1 || q.Peek(1)[0].ID != "a" {
+		t.Fatalf("lost enqueue on restart: %v", err)
+	}
+	if err := os.Rename(cfg.FilePath, cfg.FilePath+".old"); err != nil {
+		t.Fatal(err)
+	}
+	block()
+	if err := q.Acknowledge("a"); err == nil || q.Size() != 0 {
+		t.Fatal("failed acknowledgment must retire committed result and report failure")
+	}
+	recoverDisk()
+	q, err = NewQueue(cfg)
+	if err != nil || q.Size() != 0 {
+		t.Fatalf("lost acknowledgment on restart: %v", err)
+	}
+	if files, err := os.ReadDir(filepath.Dir(cfg.FilePath)); err != nil || len(files) != 2 {
+		t.Fatalf("leftover temp files: %v %v", files, err)
+	}
+}
 
-	q.mu.Lock()
-	q.filePath = filepath.Join(roDir, "blocked.queue")
-	err = q.persistLocked()
-	q.mu.Unlock()
-
-	if err == nil {
-		t.Fatal("expected persistLocked to fail for read-only directory")
+func TestOversizedLineLeavesQueueIntact(t *testing.T) {
+	cfg := QueueConfig{FilePath: filepath.Join(t.TempDir(), "audit.queue")}
+	data := "{}\n" + strings.Repeat("x", maxQueueLineSize+1) + "\n{}\n"
+	if err := os.WriteFile(cfg.FilePath, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewQueue(cfg); err == nil {
+		t.Fatal("accepted partial queue")
+	}
+	got, err := os.ReadFile(cfg.FilePath)
+	if err != nil || string(got) != data {
+		t.Fatalf("original queue changed: %v", err)
 	}
 }

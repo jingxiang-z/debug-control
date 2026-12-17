@@ -200,9 +200,17 @@ func (c *Client) Connect(ctx context.Context) error {
 // Run starts the main agent loop. This blocks until context is cancelled.
 func (c *Client) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
+
+	// Disk recovery must keep running while there is no agent session.
+	var persistence sync.WaitGroup
+	persistence.Go(func() { c.runAuditPersistence(ctx) })
+	defer func() {
+		cancel()
+		persistence.Wait()
+		c.flushAuditQueue()
+	}()
 	failures := 0
 	for {
 		if err := c.connectWithBackoff(ctx); err != nil {
@@ -366,6 +374,25 @@ func (c *Client) GetConnectionState() string {
 // Uptime returns how long the agent has been running.
 func (c *Client) Uptime() time.Duration {
 	return time.Since(c.startTime)
+}
+
+func (c *Client) runAuditPersistence(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			c.flushAuditQueue()
+		}
+	}
+}
+
+func (c *Client) flushAuditQueue() {
+	if err := c.auditQueue.Flush(); err != nil {
+		c.logger.Warn("retrying audit queue persistence failed", "err", err)
+	}
 }
 
 // runAuditUploaderLoop runs the audit uploader in a background goroutine.
