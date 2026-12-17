@@ -8,12 +8,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-var (
-	errOutputLimit = errors.New("output limit exceeded")
-	errCompleted   = errors.New("command finished")
-	errWait        = errors.New("cannot observe command exit")
-)
-
 func canceledBeforeStart(r *ExecResult, err error) *ExecResult {
 	r.Note = "canceled"
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -36,24 +30,19 @@ func waitForExit(pid int) error {
 	}
 }
 
-// All interruptions stop the whole group immediately. The cause determines
-// the result independently of the leader's exit status.
-func (e *Executor) terminate(pgid int, cause error) string {
-	if cause == errCompleted {
-		return ""
-	}
+// A canceled context takes precedence over an overflow or wait failure
+// observed while its callback is still waiting to run.
+func (e *Executor) terminate(pgid int, ctxErr error, reason string) string {
 	if err := unix.Kill(-pgid, unix.SIGKILL); err != nil && err != unix.ESRCH {
 		e.logger.Error("failed to kill command group", "pgid", pgid, "err", err)
 		return "error"
 	}
-	switch cause {
-	case errWait:
-		return "error"
-	case errOutputLimit:
-		return "cap_hit"
+	switch ctxErr {
 	case context.DeadlineExceeded:
 		return "timeout"
-	default:
+	case context.Canceled:
 		return "canceled"
+	default:
+		return reason
 	}
 }

@@ -37,14 +37,15 @@ func (h *Operations) executeCommand(ctx context.Context, req *agentv1.ExecReques
 	requestID := req.GetRequestId()
 
 	// Create chunk sender that wraps chunks in LinkMsg
-	chunkSender := func(chunk *agentv1.ExecChunk) {
+	chunkSender := func(execCtx context.Context, chunk *agentv1.ExecChunk) error {
 		msg := &agentv1.LinkMsg{
 			Kind: &agentv1.LinkMsg_ExecChunk{ExecChunk: chunk},
 		}
 		select {
 		case h.sendCh <- msg:
-		case <-ctx.Done():
-			h.logger.Warn("context cancelled while sending chunk", "request_id", requestID)
+			return nil
+		case <-execCtx.Done():
+			return execCtx.Err()
 		}
 	}
 

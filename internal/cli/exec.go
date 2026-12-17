@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -39,11 +40,10 @@ func (a *app) newExecCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			stream, err := client.Exec(cmd.Context(), args[0], opts)
-			if err != nil {
-				return err
-			}
-			return a.consume(client, stream)
+			return a.consume(cmd.Context(), client, opts.OperationID, func(ctx context.Context, id string) (*v1.Stream, error) {
+				opts.OperationID = id
+				return client.Exec(ctx, args[0], opts)
+			})
 		},
 	}
 	f := cmd.Flags()

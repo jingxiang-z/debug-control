@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
 	"sync"
 	"syscall"
@@ -46,7 +47,7 @@ type ExecResult struct {
 func (e *Executor) Execute(
 	ctx context.Context,
 	req *agentv1.ExecRequest,
-	chunkSender func(*agentv1.ExecChunk),
+	chunkSender ChunkSender,
 ) (*ExecResult, error) {
 	startTime := time.Now()
 	startUnixMs := startTime.UnixMilli()
@@ -132,14 +133,22 @@ func (e *Executor) Execute(
 
 	e.logger.Debug("command started", "request_id", req.GetRequestId(), "pid", cmd.Process.Pid)
 
-	// Freeze the first observed cause. Later cancellation or timeout cannot
-	// overwrite an output limit or a completed command.
-	lifecycle, finish := context.WithCancelCause(execCtx)
-	stopped := make(chan string, 1)
-	go func() {
-		<-lifecycle.Done()
-		stopped <- e.terminate(cmd.Process.Pid, context.Cause(lifecycle))
-	}()
+	// Only interruptions signal the group. Both output readers and the
+	// cancellation callback can observe the same interruption.
+	var killOnce sync.Once
+	kill := func(reason string) {
+		killOnce.Do(func() {
+			result.Note = e.terminate(cmd.Process.Pid, execCtx.Err(), reason)
+			// Descendants outside the group may still hold the write ends.
+			stdoutPipe.Close()
+			stderrPipe.Close()
+		})
+	}
+	callbackDone := make(chan struct{})
+	stopWatch := context.AfterFunc(execCtx, func() {
+		defer close(callbackDone)
+		kill("canceled")
+	})
 
 	// Shared limiter across stdout/stderr
 	outputLimiter := aglimiter.NewSizeLimiter(maxOutputBytes)
@@ -147,23 +156,22 @@ func (e *Executor) Execute(
 	// Stream stdout and stderr concurrently
 	var wg sync.WaitGroup
 	var stdoutErr, stderrErr error
+	onOverflow := func() { kill("cap_hit") }
 
 	wg.Add(2)
 
 	// Stream stdout
 	go func() {
 		defer wg.Done()
-		bytes, sha, trunc, err := StreamOutput(
+		bytes, sha, trunc, err := streamOutput(
 			execCtx,
 			stdoutPipe,
 			req.GetRequestId(),
 			agentv1.ExecStream_STDOUT,
 			outputLimiter,
 			chunkSender,
+			onOverflow,
 		)
-		if trunc {
-			finish(errOutputLimit)
-		}
 		result.BytesStdout = bytes
 		result.SHA256StdoutHex = sha
 		result.TruncatedStdout = trunc
@@ -173,17 +181,15 @@ func (e *Executor) Execute(
 	// Stream stderr
 	go func() {
 		defer wg.Done()
-		bytes, sha, trunc, err := StreamOutput(
+		bytes, sha, trunc, err := streamOutput(
 			execCtx,
 			stderrPipe,
 			req.GetRequestId(),
 			agentv1.ExecStream_STDERR,
 			outputLimiter,
 			chunkSender,
+			onOverflow,
 		)
-		if trunc {
-			finish(errOutputLimit)
-		}
 		result.BytesStderr = bytes
 		result.SHA256StderrHex = sha
 		result.TruncatedStderr = trunc
@@ -193,21 +199,23 @@ func (e *Executor) Execute(
 	// Wait for streaming to complete
 	wg.Wait()
 
-	if stdoutErr != nil && !errors.Is(stdoutErr, execCtx.Err()) {
+	if stdoutErr != nil && !errors.Is(stdoutErr, execCtx.Err()) && !errors.Is(stdoutErr, os.ErrClosed) {
 		e.logger.Error("stdout streaming error", "request_id", req.GetRequestId(), "err", stdoutErr)
 	}
-	if stderrErr != nil && !errors.Is(stderrErr, execCtx.Err()) {
+	if stderrErr != nil && !errors.Is(stderrErr, execCtx.Err()) && !errors.Is(stderrErr, os.ErrClosed) {
 		e.logger.Error("stderr streaming error", "request_id", req.GetRequestId(), "err", stderrErr)
 	}
 
 	// Keep the process group ID reserved until the signal sender has stopped.
 	if err := waitForExit(cmd.Process.Pid); err != nil {
 		e.logger.Error("failed to observe command exit", "err", err)
-		finish(errWait)
-	} else {
-		finish(errCompleted)
+		kill("error")
 	}
-	result.Note = <-stopped
+	// Normal completion disarms the callback. If cancellation already won,
+	// join the callback before Wait releases the process group ID.
+	if !stopWatch() {
+		<-callbackDone
+	}
 	waitErr := cmd.Wait()
 	endTime := time.Now()
 	result.EndUnixMs = endTime.UnixMilli()

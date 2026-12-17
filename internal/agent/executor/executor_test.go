@@ -27,8 +27,9 @@ func TestExecutor_SuccessfulExecution(t *testing.T) {
 	}
 
 	var chunks []*agentv1.ExecChunk
-	chunkSender := func(chunk *agentv1.ExecChunk) {
+	chunkSender := func(_ context.Context, chunk *agentv1.ExecChunk) error {
 		chunks = append(chunks, chunk)
+		return nil
 	}
 
 	result, err := executor.Execute(context.Background(), req, chunkSender)
@@ -75,7 +76,7 @@ func TestExecutor_Timeout(t *testing.T) {
 		MaxOutputBytes: 1024 * 1024,
 	}
 
-	chunkSender := func(chunk *agentv1.ExecChunk) {}
+	chunkSender := func(context.Context, *agentv1.ExecChunk) error { return nil }
 
 	result, err := executor.Execute(context.Background(), req, chunkSender)
 
@@ -112,12 +113,13 @@ func TestExecutor_OutputTruncation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := &agentv1.ExecRequest{Command: "sh", Args: []string{"-c", tc.command}, TimeoutSec: 2, MaxOutputBytes: 4}
 			var stdout, stderr uint64
-			result, err := New(slog.Default()).Execute(t.Context(), req, func(ch *agentv1.ExecChunk) {
+			result, err := New(slog.Default()).Execute(t.Context(), req, func(_ context.Context, ch *agentv1.ExecChunk) error {
 				if ch.Stream == agentv1.ExecStream_STDOUT {
 					stdout += uint64(len(ch.Data))
 				} else {
 					stderr += uint64(len(ch.Data))
 				}
+				return nil
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -146,7 +148,7 @@ func TestExecutor_ExitCode(t *testing.T) {
 		MaxOutputBytes: 1024 * 1024,
 	}
 
-	chunkSender := func(chunk *agentv1.ExecChunk) {}
+	chunkSender := func(context.Context, *agentv1.ExecChunk) error { return nil }
 
 	result, err := executor.Execute(context.Background(), req, chunkSender)
 
@@ -178,10 +180,11 @@ func TestExecutor_SHA256Checksum(t *testing.T) {
 	}
 
 	var output []byte
-	chunkSender := func(chunk *agentv1.ExecChunk) {
+	chunkSender := func(_ context.Context, chunk *agentv1.ExecChunk) error {
 		if chunk.Stream == agentv1.ExecStream_STDOUT {
 			output = append(output, chunk.Data...)
 		}
+		return nil
 	}
 
 	result, err := executor.Execute(context.Background(), req, chunkSender)
@@ -215,10 +218,11 @@ func TestExecutor_StderrCapture(t *testing.T) {
 	}
 
 	var stderrChunks []*agentv1.ExecChunk
-	chunkSender := func(chunk *agentv1.ExecChunk) {
+	chunkSender := func(_ context.Context, chunk *agentv1.ExecChunk) error {
 		if chunk.Stream == agentv1.ExecStream_STDERR {
 			stderrChunks = append(stderrChunks, chunk)
 		}
+		return nil
 	}
 
 	result, err := executor.Execute(context.Background(), req, chunkSender)

@@ -29,11 +29,11 @@ Route responses only to the matching session, request ID and operation. Use a bo
 
 Execute the command and argument vector directly without an implicit shell or PTY. An explicitly requested shell runs with the agent's privileges. Stream stdout and stderr separately under one output budget. If the command writes more than the budget, send only the permitted bytes, stop the process group with `SIGKILL` and report `limit_exceeded`. Output that exactly fits the budget can complete normally. Include the termination reason, exit status when available, per-stream byte counts, truncation flags and timing in `ExecResult`. A nonzero exit is a command outcome.
 
-Explicit cancellation, agent session loss and timeout immediately send `SIGKILL` to the command process group. The first observed termination cause determines the outcome. Cancellation and session loss produce `canceled`, and deadline expiry produces `timeout`. Preserve the exit code separately when available.
+Explicit cancellation, agent session loss and timeout immediately send `SIGKILL` to the command process group. The first observed termination cause determines the outcome. Cancellation and session loss produce `canceled`, and deadline expiry produces `timeout`. Preserve the exit code separately when available. Close the output pipes on termination so descendants outside the process group cannot hold the agent open. Count and hash only chunks queued for transmission.
 
 ## Logs
 
-Select one file or journal unit. Apply the requested starting position and tail count, then optionally follow new entries. Share chunk sequencing, byte accounting and rate limiting across both readers. Stop on cancellation, session loss or a limit. Include the reason, byte count, truncation flag and timing in `LogResult`.
+Select one regular file or journal unit. Open file sources in nonblocking mode and reject special files, including named pipes. Apply the requested starting position and tail count, then optionally follow new entries. Share chunk sequencing, byte accounting and rate limiting across both readers. Stop on cancellation, session loss or a limit. Include the reason, byte count, truncation flag and timing in `LogResult`.
 
 ## Termination
 

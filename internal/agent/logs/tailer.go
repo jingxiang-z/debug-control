@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"syscall"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -39,6 +40,25 @@ type LogResult struct {
 	EndUnixMs   int64
 }
 
+// Open without waiting for a FIFO writer and validate the opened descriptor
+// so a path replacement cannot bypass the regular-file check.
+func openLogFile(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, fmt.Errorf("log source must be a regular file")
+	}
+	return f, nil
+}
+
 // TailFile streams logs from a file.
 func (t *FileTailer) TailFile(
 	ctx context.Context,
@@ -55,19 +75,17 @@ func (t *FileTailer) TailFile(
 		"tail_lines", req.GetTailLines(),
 	)
 
-	resolvedPath := filePath
-
 	// 1. Create limiters
 	sizeLimiter := aglimiter.NewSizeLimiter(req.GetMaxBytes())
 	timeoutWatcher := NewTimeoutWatcher(req.GetMaxDurationS())
 	rateLimiter := aglimiter.NewRateLimiter(req.GetMaxRateBytesPerSec())
 
 	// 2. Open file
-	file, err := os.Open(resolvedPath)
+	file, err := openLogFile(filePath)
 	if err != nil {
 		t.logger.Error("failed to open file",
 			"request_id", req.GetRequestId(),
-			"file_path", resolvedPath,
+			"file_path", filePath,
 			"err", err,
 		)
 		return &LogResult{
@@ -85,7 +103,11 @@ func (t *FileTailer) TailFile(
 
 	if req.GetTailLines() > 0 && !req.GetFollow() {
 		// Read last N lines without follow
-		lines, err := t.readLastNLines(file, int(req.GetTailLines()))
+		lines, err := t.readLastNLines(ctx, file, int(req.GetTailLines()))
+		if ctx.Err() != nil {
+			endedReason = "canceled"
+			goto done
+		}
 		if err != nil && err != io.EOF {
 			t.logger.Error("failed to read last N lines",
 				"request_id", req.GetRequestId(),
@@ -121,7 +143,11 @@ func (t *FileTailer) TailFile(
 		// Regular streaming or follow mode
 		if req.GetFollow() && req.GetTailLines() > 0 {
 			// Seek to end first, then read last N lines
-			lines, err := t.readLastNLines(file, int(req.GetTailLines()))
+			lines, err := t.readLastNLines(ctx, file, int(req.GetTailLines()))
+			if ctx.Err() != nil {
+				endedReason = "canceled"
+				goto done
+			}
 			if err != nil && err != io.EOF {
 				t.logger.Error("failed to read last N lines before follow",
 					"request_id", req.GetRequestId(),
@@ -314,7 +340,7 @@ func (t *FileTailer) followFile(
 }
 
 // readLastNLines reads the last N lines from a file efficiently
-func (t *FileTailer) readLastNLines(file *os.File, n int) ([]string, error) {
+func (t *FileTailer) readLastNLines(ctx context.Context, file *os.File, n int) ([]string, error) {
 	if n <= 0 {
 		return nil, nil
 	}
@@ -339,6 +365,9 @@ func (t *FileTailer) readLastNLines(file *os.File, n int) ([]string, error) {
 	// Start from the end and work backwards
 	offset := fileSize
 	for offset > 0 && len(lines) < n {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		readSize := bufferSize
 		if offset < int64(bufferSize) {
 			readSize = int(offset)
@@ -400,6 +429,9 @@ func (t *FileTailer) sendLine(
 	rateLimiter *aglimiter.RateLimiter,
 	chunkSender func(*agentv1.LogChunk),
 ) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	data := []byte(line)
 
 	// Check size limit

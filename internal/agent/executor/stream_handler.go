@@ -11,15 +11,19 @@ import (
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
-// StreamOutput reads from reader and sends chunks via callback.
+// ChunkSender returns once the chunk is queued or the execution context ends.
+type ChunkSender func(context.Context, *agentv1.ExecChunk) error
+
+// streamOutput reads from reader and sends chunks via callback.
 // Returns total bytes, SHA-256 hex digest, truncated flag, and error.
-func StreamOutput(
+func streamOutput(
 	ctx context.Context,
 	reader io.Reader,
 	requestID string,
 	stream agentv1.ExecStream,
 	sizeLimiter *aglimiter.SizeLimiter,
-	chunkSender func(*agentv1.ExecChunk),
+	chunkSender ChunkSender,
+	onOverflow func(),
 ) (totalBytes uint64, sha256Hex string, truncated bool, err error) {
 	hasher := sha256.New()
 	buf := make([]byte, 32*1024) // 32 KiB chunks
@@ -43,13 +47,15 @@ func StreamOutput(
 				allowed, _ = sizeLimiter.Consume(n)
 			}
 			truncated = allowed < n
+			// Record overflow before a full outbound queue can delay the final chunk.
+			if truncated {
+				onOverflow()
+			}
 			if allowed == 0 {
 				break
 			}
 			// The asynchronous writer may still own this chunk on the next read.
 			data := bytes.Clone(buf[:allowed])
-			totalBytes += uint64(len(data))
-			hasher.Write(data)
 
 			// Send chunk
 			chunk := &agentv1.ExecChunk{
@@ -58,7 +64,11 @@ func StreamOutput(
 				Data:      data,
 				Seq:       seq,
 			}
-			chunkSender(chunk)
+			if err := chunkSender(ctx, chunk); err != nil {
+				return totalBytes, hex.EncodeToString(hasher.Sum(nil)), truncated, err
+			}
+			totalBytes += uint64(len(data))
+			hasher.Write(data)
 			seq++
 
 			if truncated {

@@ -20,17 +20,19 @@ func TestStreamOutput_BasicStreaming(t *testing.T) {
 	reader := strings.NewReader(data)
 
 	var chunks []*agentv1.ExecChunk
-	chunkSender := func(chunk *agentv1.ExecChunk) {
+	chunkSender := func(_ context.Context, chunk *agentv1.ExecChunk) error {
 		chunks = append(chunks, chunk)
+		return nil
 	}
 
-	totalBytes, sha256Hex, truncated, err := StreamOutput(
+	totalBytes, sha256Hex, truncated, err := streamOutput(
 		context.Background(),
 		reader,
 		"test-req-1",
 		agentv1.ExecStream_STDOUT,
 		nil, // No byte limit
 		chunkSender,
+		func() {},
 	)
 
 	// Assertions
@@ -78,19 +80,21 @@ func TestStreamOutput_ByteLimit(t *testing.T) {
 	reader := strings.NewReader(data)
 
 	var chunks []*agentv1.ExecChunk
-	chunkSender := func(chunk *agentv1.ExecChunk) {
+	chunkSender := func(_ context.Context, chunk *agentv1.ExecChunk) error {
 		chunks = append(chunks, chunk)
+		return nil
 	}
 
 	sizeLimiter := aglimiter.NewSizeLimiter(512)
 
-	totalBytes, _, truncated, err := StreamOutput(
+	totalBytes, _, truncated, err := streamOutput(
 		context.Background(),
 		reader,
 		"test-req-2",
 		agentv1.ExecStream_STDOUT,
 		sizeLimiter,
 		chunkSender,
+		func() {},
 	)
 
 	if err != nil {
@@ -126,22 +130,25 @@ func TestStreamOutput_SharedLimiter(t *testing.T) {
 	stderrReader := strings.NewReader(stderrData)
 
 	var stdoutBuilder strings.Builder
-	chunkStdout := func(chunk *agentv1.ExecChunk) {
+	chunkStdout := func(_ context.Context, chunk *agentv1.ExecChunk) error {
 		stdoutBuilder.Write(chunk.Data)
+		return nil
 	}
 
 	var stderrBuilder strings.Builder
-	chunkStderr := func(chunk *agentv1.ExecChunk) {
+	chunkStderr := func(_ context.Context, chunk *agentv1.ExecChunk) error {
 		stderrBuilder.Write(chunk.Data)
+		return nil
 	}
 
-	totalStdout, _, truncatedStdout, err := StreamOutput(
+	totalStdout, _, truncatedStdout, err := streamOutput(
 		context.Background(),
 		stdoutReader,
 		"shared-req",
 		agentv1.ExecStream_STDOUT,
 		sizeLimiter,
 		chunkStdout,
+		func() {},
 	)
 	if err != nil {
 		t.Fatalf("stdout stream failed: %v", err)
@@ -150,13 +157,14 @@ func TestStreamOutput_SharedLimiter(t *testing.T) {
 		t.Fatalf("stdout should not be truncated")
 	}
 
-	totalStderr, _, truncatedStderr, err := StreamOutput(
+	totalStderr, _, truncatedStderr, err := streamOutput(
 		context.Background(),
 		stderrReader,
 		"shared-req",
 		agentv1.ExecStream_STDERR,
 		sizeLimiter,
 		chunkStderr,
+		func() {},
 	)
 	if err != nil {
 		t.Fatalf("stderr stream failed: %v", err)
@@ -186,17 +194,19 @@ func TestStreamOutput_SequenceNumbers(t *testing.T) {
 	reader := strings.NewReader(data)
 
 	var chunks []*agentv1.ExecChunk
-	chunkSender := func(chunk *agentv1.ExecChunk) {
+	chunkSender := func(_ context.Context, chunk *agentv1.ExecChunk) error {
 		chunks = append(chunks, chunk)
+		return nil
 	}
 
-	_, _, _, err := StreamOutput(
+	_, _, _, err := streamOutput(
 		context.Background(),
 		reader,
 		"test-req-3",
 		agentv1.ExecStream_STDERR,
 		nil,
 		chunkSender,
+		func() {},
 	)
 
 	if err != nil {
@@ -220,8 +230,9 @@ func TestStreamOutput_ContextCancellation(t *testing.T) {
 	}
 
 	var chunks []*agentv1.ExecChunk
-	chunkSender := func(chunk *agentv1.ExecChunk) {
+	chunkSender := func(_ context.Context, chunk *agentv1.ExecChunk) error {
 		chunks = append(chunks, chunk)
+		return nil
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -232,13 +243,14 @@ func TestStreamOutput_ContextCancellation(t *testing.T) {
 		cancel()
 	}()
 
-	_, _, _, err := StreamOutput(
+	_, _, _, err := streamOutput(
 		ctx,
 		slowReader,
 		"test-req-4",
 		agentv1.ExecStream_STDOUT,
 		nil,
 		chunkSender,
+		func() {},
 	)
 
 	// Should return context error
@@ -252,17 +264,19 @@ func TestStreamOutput_EmptyStream(t *testing.T) {
 	reader := strings.NewReader("")
 
 	var chunks []*agentv1.ExecChunk
-	chunkSender := func(chunk *agentv1.ExecChunk) {
+	chunkSender := func(_ context.Context, chunk *agentv1.ExecChunk) error {
 		chunks = append(chunks, chunk)
+		return nil
 	}
 
-	totalBytes, sha256Hex, truncated, err := StreamOutput(
+	totalBytes, sha256Hex, truncated, err := streamOutput(
 		context.Background(),
 		reader,
 		"test-req-5",
 		agentv1.ExecStream_STDOUT,
 		nil,
 		chunkSender,
+		func() {},
 	)
 
 	if err != nil {
@@ -298,17 +312,19 @@ func TestStreamOutput_LargeData(t *testing.T) {
 
 	var chunks []*agentv1.ExecChunk
 
-	chunkSender := func(chunk *agentv1.ExecChunk) {
+	chunkSender := func(_ context.Context, chunk *agentv1.ExecChunk) error {
 		chunks = append(chunks, chunk)
+		return nil
 	}
 
-	totalBytes, sha256Hex, truncated, err := StreamOutput(
+	totalBytes, sha256Hex, truncated, err := streamOutput(
 		context.Background(),
 		reader,
 		"test-req-6",
 		agentv1.ExecStream_STDOUT,
 		nil,
 		chunkSender,
+		func() {},
 	)
 
 	if err != nil {
