@@ -64,7 +64,7 @@ srectl logs "$MACHINE_ID" --unit kubelet --tail 100 -f
 srectl cancel "$OPERATION_ID"
 ```
 
-The CLI prints the operation ID to stderr, routes command output to the corresponding local streams and preserves command exit codes. Ctrl-C attempts cancellation before closing the stream.
+The CLI prints the operation ID to stderr, routes command output to the corresponding local streams and preserves command exit codes. Ctrl-C attempts cancellation before closing the stream. On cancellation or agent session loss, the agent immediately sends `SIGKILL` to the command process group. Commands have no grace period to flush writes or clean up temporary files.
 
 ### Go SDK
 

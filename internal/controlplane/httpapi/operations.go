@@ -256,7 +256,9 @@ func operationEvent(ev dispatcher.Event) (string, gin.H) {
 			reason = "exited"
 		case "cap_hit", "killed_by_cap":
 			reason = "limit_exceeded"
-		case "timeout", "canceled", "canceled_graceful", "canceled_forced":
+		case "canceled_graceful", "canceled_forced": // Older agents
+			reason = "canceled"
+		case "timeout", "canceled":
 		default:
 			return "error", gin.H{"code": "exec_failed", "message": "command execution failed"}
 		}

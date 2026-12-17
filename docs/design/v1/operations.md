@@ -29,7 +29,7 @@ Route responses only to the matching session, request ID and operation. Use a bo
 
 Execute the command and argument vector directly without an implicit shell or PTY. An explicitly requested shell runs with the agent's privileges. Stream stdout and stderr separately under one output budget. If the command writes more than the budget, send only the permitted bytes, stop the process group with `SIGKILL` and report `limit_exceeded`. Output that exactly fits the budget can complete normally. Include the termination reason, exit status when available, per-stream byte counts, truncation flags and timing in `ExecResult`. A nonzero exit is a command outcome.
 
-On explicit cancellation, send `SIGTERM` to the process group. After five seconds, send `SIGKILL` if it is still running. On timeout, use `SIGKILL` immediately.
+Explicit cancellation, agent session loss and timeout immediately send `SIGKILL` to the command process group. The first observed termination cause determines the outcome. Cancellation and session loss produce `canceled`, and deadline expiry produces `timeout`. Preserve the exit code separately when available.
 
 ## Logs
 

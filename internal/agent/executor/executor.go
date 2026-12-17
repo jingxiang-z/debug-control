@@ -2,8 +2,8 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os/exec"
 	"sync"
@@ -40,7 +40,6 @@ type ExecResult struct {
 	TruncatedStderr bool
 	StartUnixMs     int64
 	EndUnixMs       int64
-	TimeToKillMs    uint32 // Time from cancel to process termination
 }
 
 // Execute runs a command and streams output chunks.
@@ -68,6 +67,10 @@ func (e *Executor) Execute(
 
 	if req.GetMaxOutputBytes() == 0 {
 		return nil, fmt.Errorf("max output bytes must be positive")
+	}
+
+	if ctx.Err() != nil {
+		return canceledBeforeStart(result, ctx.Err()), nil
 	}
 
 	// Resolve command path using PATH lookup
@@ -98,10 +101,12 @@ func (e *Executor) Execute(
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	// Use exec.Command (not CommandContext) so we can implement graceful kill
-	cmd := exec.Command(resolvedPath, req.GetArgs()...)
+	// Let Start reject an already canceled context and close its pipes.
+	// Once running, the process group has its own signal policy.
+	cmd := exec.CommandContext(execCtx, resolvedPath, req.GetArgs()...)
+	cmd.Cancel = nil
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Setpgid: true, // Create new process group for graceful cancellation
+		Setpgid: true, // Isolate the command and its children from the agent.
 	}
 
 	// Create pipes for stdout and stderr
@@ -117,6 +122,9 @@ func (e *Executor) Execute(
 
 	// Start the command
 	if err := cmd.Start(); err != nil {
+		if errors.Is(err, execCtx.Err()) {
+			return canceledBeforeStart(result, err), nil
+		}
 		result.Note = "failed_to_start"
 		result.EndUnixMs = time.Now().UnixMilli()
 		return result, fmt.Errorf("failed to start command: %w", err)
@@ -124,83 +132,13 @@ func (e *Executor) Execute(
 
 	e.logger.Debug("command started", "request_id", req.GetRequestId(), "pid", cmd.Process.Pid)
 
-	// Track cancellation details for graceful shutdown
-	var cancelTime time.Time
-	var killWasForced bool
-	var killMu sync.Mutex
-
-	// Monitor for cancellation/timeout and implement graceful shutdown
-	cancelDone := make(chan struct{})
-	cancelComplete := make(chan struct{}) // Signals when cancel goroutine has finished
+	// Freeze the first observed cause. Later cancellation or timeout cannot
+	// overwrite an output limit or a completed command.
+	lifecycle, finish := context.WithCancelCause(execCtx)
+	stopped := make(chan string, 1)
 	go func() {
-		defer close(cancelComplete) // Signal completion when goroutine exits
-
-		select {
-		case <-execCtx.Done():
-			// Context was canceled or timed out
-		case <-cancelDone:
-			// Process completed normally before cancellation
-			return
-		}
-
-		killMu.Lock()
-		cancelTime = time.Now()
-		killMu.Unlock()
-
-		// Check if this is a timeout or cancellation
-		if execCtx.Err() == context.DeadlineExceeded {
-			// Timeout - kill immediately with SIGKILL
-			e.logger.Info("timeout expired, sending SIGKILL",
-				"request_id", req.GetRequestId(),
-				"pid", cmd.Process.Pid,
-				"timeout", timeout,
-			)
-
-			pgid := cmd.Process.Pid
-			if err := syscall.Kill(-pgid, syscall.SIGKILL); err != nil {
-				e.logger.Error("failed to send SIGKILL on timeout", "request_id", req.GetRequestId(), "err", err)
-			}
-		} else {
-			// Cancellation - try graceful shutdown first
-			e.logger.Info("cancellation requested, sending SIGTERM",
-				"request_id", req.GetRequestId(),
-				"pid", cmd.Process.Pid,
-			)
-
-			// Send SIGTERM to the process group
-			pgid := cmd.Process.Pid
-			if err := syscall.Kill(-pgid, syscall.SIGTERM); err != nil {
-				e.logger.Warn("failed to send SIGTERM", "request_id", req.GetRequestId(), "err", err)
-			}
-
-			// Wait up to 5 seconds for graceful shutdown
-			gracePeriod := 5 * time.Second
-			graceTimer := time.NewTimer(gracePeriod)
-			defer graceTimer.Stop()
-
-			select {
-			case <-cancelDone:
-				// Process exited gracefully
-				e.logger.Info("process terminated gracefully",
-					"request_id", req.GetRequestId(),
-					"duration", time.Since(cancelTime),
-				)
-			case <-graceTimer.C:
-				// Grace period expired, send SIGKILL
-				killMu.Lock()
-				killWasForced = true
-				killMu.Unlock()
-
-				e.logger.Warn("grace period expired, sending SIGKILL",
-					"request_id", req.GetRequestId(),
-					"grace_period", gracePeriod,
-				)
-
-				if err := syscall.Kill(-pgid, syscall.SIGKILL); err != nil {
-					e.logger.Error("failed to send SIGKILL", "request_id", req.GetRequestId(), "err", err)
-				}
-			}
-		}
+		<-lifecycle.Done()
+		stopped <- e.terminate(cmd.Process.Pid, context.Cause(lifecycle))
 	}()
 
 	// Shared limiter across stdout/stderr
@@ -209,20 +147,6 @@ func (e *Executor) Execute(
 	// Stream stdout and stderr concurrently
 	var wg sync.WaitGroup
 	var stdoutErr, stderrErr error
-
-	// A writer can block forever once either pipe stops being read. Kill
-	// the group before waiting for the other reader, which can then drain
-	// any buffered data. Only the first overflow needs to signal the group.
-	var capped bool
-	stopForOverflow := sync.OnceFunc(func() {
-		if execCtx.Err() != nil {
-			return
-		}
-		capped = true
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
-			e.logger.Error("failed to stop command at output limit", "request_id", req.GetRequestId(), "err", err)
-		}
-	})
 
 	wg.Add(2)
 
@@ -238,7 +162,7 @@ func (e *Executor) Execute(
 			chunkSender,
 		)
 		if trunc {
-			stopForOverflow()
+			finish(errOutputLimit)
 		}
 		result.BytesStdout = bytes
 		result.SHA256StdoutHex = sha
@@ -258,7 +182,7 @@ func (e *Executor) Execute(
 			chunkSender,
 		)
 		if trunc {
-			stopForOverflow()
+			finish(errOutputLimit)
 		}
 		result.BytesStderr = bytes
 		result.SHA256StderrHex = sha
@@ -269,88 +193,34 @@ func (e *Executor) Execute(
 	// Wait for streaming to complete
 	wg.Wait()
 
-	if stdoutErr != nil && stdoutErr != io.EOF {
+	if stdoutErr != nil && !errors.Is(stdoutErr, execCtx.Err()) {
 		e.logger.Error("stdout streaming error", "request_id", req.GetRequestId(), "err", stdoutErr)
 	}
-	if stderrErr != nil && stderrErr != io.EOF {
+	if stderrErr != nil && !errors.Is(stderrErr, execCtx.Err()) {
 		e.logger.Error("stderr streaming error", "request_id", req.GetRequestId(), "err", stderrErr)
 	}
 
-	// Wait for command to exit
+	// Keep the process group ID reserved until the signal sender has stopped.
+	if err := waitForExit(cmd.Process.Pid); err != nil {
+		e.logger.Error("failed to observe command exit", "err", err)
+		finish(errWait)
+	} else {
+		finish(errCompleted)
+	}
+	result.Note = <-stopped
 	waitErr := cmd.Wait()
 	endTime := time.Now()
 	result.EndUnixMs = endTime.UnixMilli()
-
-	// Signal that process has exited (for graceful cancellation goroutine)
-	close(cancelDone)
-
-	// Wait for cancellation goroutine to complete before reading final state
-	<-cancelComplete
-
-	// Determine exit status and note
-	if waitErr != nil {
-		if exitErr, ok := waitErr.(*exec.ExitError); ok {
-			result.ExitCode = int32(exitErr.ExitCode())
-			if execCtx.Err() == context.DeadlineExceeded {
-				result.Note = "timeout"
-				e.logger.Info("command timed out",
-					"request_id", req.GetRequestId(),
-					"timeout", timeout,
-				)
-			} else if ctx.Err() == context.Canceled || execCtx.Err() == context.Canceled {
-				// Cancellation occurred - determine if graceful or forced
-				killMu.Lock()
-				wasCanceled := !cancelTime.IsZero()
-				wasForced := killWasForced
-				if wasCanceled {
-					timeToKill := endTime.Sub(cancelTime)
-					result.TimeToKillMs = uint32(timeToKill.Milliseconds())
-				}
-				killMu.Unlock()
-
-				if wasCanceled {
-					if wasForced {
-						result.Note = "canceled_forced"
-						e.logger.Info("command killed forcefully after grace period",
-							"request_id", req.GetRequestId(),
-							"time_to_kill_ms", result.TimeToKillMs,
-						)
-					} else {
-						result.Note = "canceled_graceful"
-						e.logger.Info("command terminated gracefully",
-							"request_id", req.GetRequestId(),
-							"time_to_kill_ms", result.TimeToKillMs,
-						)
-					}
-				} else {
-					// Canceled before command started
-					result.Note = "canceled"
-					e.logger.Info("command canceled",
-						"request_id", req.GetRequestId(),
-					)
-				}
-			} else {
-				result.Note = "failed"
-			}
-		} else {
-			// Failed to start or other error
-			result.ExitCode = -1
+	result.ExitCode = int32(cmd.ProcessState.ExitCode())
+	if result.Note == "" {
+		switch waitErr.(type) {
+		case nil:
+			result.Note = "ok"
+		case *exec.ExitError:
+			result.Note = "failed"
+		default:
 			result.Note = "error"
-			e.logger.Error("command failed", "request_id", req.GetRequestId(), "err", waitErr)
 		}
-	} else {
-		// Success
-		result.ExitCode = 0
-		result.Note = "ok"
-	}
-
-	// Check if truncated due to byte cap
-	if capped {
-		result.Note = "cap_hit"
-		e.logger.Info("output truncated due to byte cap",
-			"request_id", req.GetRequestId(),
-			"max_bytes", maxOutputBytes,
-		)
 	}
 
 	duration := endTime.Sub(startTime)
