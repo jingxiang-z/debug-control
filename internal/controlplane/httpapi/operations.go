@@ -3,14 +3,13 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jingxiang-z/sreplane/internal/auth"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/dispatcher"
+	"github.com/jingxiang-z/sreplane/internal/operation"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -27,10 +26,6 @@ type Cancellation struct {
 	Accepted bool   `json:"accepted" binding:"required"`
 } // @name Cancellation
 
-func validID(id string) bool {
-	return len(id) <= 255 && strings.TrimSpace(id) != "" && id != "." && id != ".." && !strings.ContainsAny(id, "/\\") && strings.IndexFunc(id, unicode.IsControl) < 0
-}
-
 func (s server) admit(c *gin.Context, verb, resource string, op *dispatcher.Attempt) (dispatcher.DispatchMetadata, bool) {
 	if op.OperationID == "" {
 		op.OperationID = uuid.NewString()
@@ -45,7 +40,7 @@ func (s server) admit(c *gin.Context, verb, resource string, op *dispatcher.Atte
 		}
 		return meta, false
 	}
-	if len(validation.IsDNS1123Subdomain(op.MachineID)) != 0 || !validID(op.OperationID) {
+	if len(validation.IsDNS1123Subdomain(op.MachineID)) != 0 || !operation.ValidID(op.OperationID) {
 		fail(c, 400, "invalid_argument", "invalid machine or operation ID")
 		return meta, false
 	}
@@ -63,7 +58,7 @@ func (s server) admit(c *gin.Context, verb, resource string, op *dispatcher.Atte
 // @Accept json
 // @Produce text/event-stream
 // @Param id path string true "Machine ID"
-// @Param request body ExecBody true "Command and arguments. Limits default to and are capped at 300 seconds and 4 MiB."
+// @Param request body ExecBody true "Command and arguments. Timeout defaults to 60 seconds and is capped at 3600 seconds. Output defaults to and is capped at 4 MiB."
 // @Success 200 {string} string "Server-sent events"
 // @Failure 400 {object} ErrorResponse
 // @Failure 401 {object} ErrorResponse
@@ -75,7 +70,7 @@ func (s server) admit(c *gin.Context, verb, resource string, op *dispatcher.Atte
 func (s server) execCommand(c *gin.Context) {
 	var body ExecBody
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
-	if c.ShouldBindJSON(&body) != nil || strings.TrimSpace(body.Command) == "" {
+	if c.ShouldBindJSON(&body) != nil || !operation.ValidCommand(body.Command) {
 		fail(c, 400, "invalid_argument", "invalid command request")
 		return
 	}
@@ -103,7 +98,7 @@ func (s server) execCommand(c *gin.Context) {
 // @Param tail query int false "Number of lines, capped at 10000" minimum(0)
 // @Param since query string false "RFC3339 start time for journal units only"
 // @Param follow query bool false "Follow new entries"
-// @Param maxDurationSeconds query int false "Time limit, default and maximum 300 seconds" minimum(0)
+// @Param maxDurationSeconds query int false "Time limit, default 60 seconds, maximum 3600 seconds" minimum(0)
 // @Param maxBytes query int false "Byte limit, default and maximum 4 MiB" minimum(0)
 // @Success 200 {string} string "Server-sent events"
 // @Failure 400 {object} ErrorResponse
@@ -124,21 +119,18 @@ func (s server) getLogs(c *gin.Context) {
 		MaxDuration uint32     `form:"maxDurationSeconds"`
 		MaxBytes    uint64     `form:"maxBytes"`
 	}
-	if c.ShouldBindQuery(&q) != nil || (q.File == "") == (q.Unit == "") {
-		fail(c, 400, "invalid_argument", "invalid log query, specify exactly one file or unit")
+	if c.ShouldBindQuery(&q) != nil {
+		fail(c, 400, "invalid_argument", "invalid log query")
 		return
 	}
-	if q.File != "" && q.Since != nil {
-		fail(c, 400, "invalid_argument", "since requires a journal unit")
+	source, err := operation.LogSource(q.File, q.Unit, q.Since != nil)
+	if err != nil {
+		fail(c, 400, "invalid_argument", err.Error())
 		return
 	}
 	verb := "get"
 	if q.Follow {
 		verb = "watch"
-	}
-	source := "file:" + q.File
-	if q.Unit != "" {
-		source = "journal:" + q.Unit
 	}
 	op := dispatcher.Attempt{OperationID: q.OperationID, Source: source}
 	meta, ok := s.admit(c, verb, "logs", &op)
@@ -173,7 +165,7 @@ func (s server) cancelOperation(c *gin.Context) {
 		return
 	}
 	id := c.Param("id")
-	if !validID(id) {
+	if !operation.ValidID(id) {
 		fail(c, 400, "invalid_argument", "invalid operation ID")
 		return
 	}
@@ -255,17 +247,11 @@ func operationEvent(ev dispatcher.Event) (string, gin.H) {
 	}
 	if r := ev.ExecResult; r != nil {
 		reason := r.Note
-		switch reason {
-		case "ok", "failed", "exited":
-			if r.ExitCode < 0 {
-				return "error", gin.H{"code": "exec_failed", "message": "command terminated without an exit code"}
-			}
-			reason = "exited"
-		case "cap_hit", "killed_by_cap":
-			reason = "limit_exceeded"
-		case "timeout", "canceled":
-		default:
+		if !operation.ValidExecCompletion(reason) {
 			return "error", gin.H{"code": "exec_failed", "message": "command execution failed"}
+		}
+		if reason == operation.Exited && r.ExitCode < 0 {
+			return "error", gin.H{"code": "exec_failed", "message": "command terminated without an exit code"}
 		}
 		data := gin.H{"reason": reason, "bytesStdout": r.BytesStdout, "bytesStderr": r.BytesStderr, "truncatedStdout": r.TruncatedStdout, "truncatedStderr": r.TruncatedStderr}
 		if r.ExitCode >= 0 {
@@ -275,11 +261,7 @@ func operationEvent(ev dispatcher.Event) (string, gin.H) {
 	}
 	if r := ev.LogResult; r != nil {
 		reason := r.EndedReason
-		switch reason {
-		case "cap_hit":
-			reason = "limit_exceeded"
-		case "eof", "timeout", "canceled":
-		default:
+		if !operation.ValidLogCompletion(reason) {
 			return "error", gin.H{"code": "logs_failed", "message": "log collection failed"}
 		}
 		return "completed", gin.H{"reason": reason, "bytesSent": r.BytesSent, "truncated": r.Truncated}

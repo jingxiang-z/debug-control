@@ -114,7 +114,7 @@ message ExecResult {
 
   // Result & provenance
   int32 exit_code = 2;
-  string note = 3; // "timeout","canceled","killed_by_cap", etc.
+  string note = 3; // "exited", "timeout", "canceled", "limit_exceeded" or a failure reason
   reserved 4;
   string resolved_path = 5; // absolute binary executed
 
@@ -144,7 +144,7 @@ message LogResult {
   reserved 2;
   uint64 bytes_sent = 3;
   bool truncated = 4;
-  string ended_reason = 5; // "eof","canceled","timeout","cap_hit"
+  string ended_reason = 5; // "eof", "canceled", "timeout", "limit_exceeded" or "error"
   int64 start_unix_ms = 6;
   int64 end_unix_ms = 7;
   string audit_id = 8;

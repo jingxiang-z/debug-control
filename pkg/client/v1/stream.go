@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jingxiang-z/sreplane/internal/openapi/v1"
+	"github.com/jingxiang-z/sreplane/internal/operation"
 )
 
 // Event represents the initial operation ID, an output chunk or completion.
@@ -21,6 +22,15 @@ type Event struct {
 	Data        []byte
 	Completed   *Completion
 }
+
+// Completion reasons returned by exec and log streams.
+const (
+	ReasonExited        = operation.Exited
+	ReasonEOF           = operation.EOF
+	ReasonTimeout       = operation.Timeout
+	ReasonCanceled      = operation.Canceled
+	ReasonLimitExceeded = operation.LimitExceeded
+)
 
 type Completion struct {
 	Reason          string `json:"reason"`
@@ -125,7 +135,7 @@ func (s *Stream) decode(name string, data []byte) (*Event, error) {
 		var start struct {
 			ID string `json:"id"`
 		}
-		if s.started || json.Unmarshal(data, &start) != nil || !validPathID(start.ID) {
+		if s.started || json.Unmarshal(data, &start) != nil || !operation.ValidID(start.ID) {
 			return nil, errors.New("invalid started event")
 		}
 		s.started = true
@@ -142,7 +152,7 @@ func (s *Stream) decode(name string, data []byte) (*Event, error) {
 		return &Event{Seq: *ch.Seq, Stream: ch.Stream, Data: ch.Data}, nil
 	case "completed":
 		var result Completion
-		if json.Unmarshal(data, &result) != nil || result.Reason == "" {
+		if json.Unmarshal(data, &result) != nil || !s.validCompletion(result) {
 			return nil, errors.New("invalid completion event")
 		}
 		return &Event{Completed: &result}, nil
@@ -155,4 +165,14 @@ func (s *Stream) decode(name string, data []byte) (*Event, error) {
 	default:
 		return nil, fmt.Errorf("unknown stream event %q", name)
 	}
+}
+
+func (s *Stream) validCompletion(result Completion) bool {
+	if !s.exec {
+		return operation.ValidLogCompletion(result.Reason)
+	}
+	if result.Reason == ReasonExited {
+		return result.ExitCode != nil && *result.ExitCode >= 0
+	}
+	return operation.ValidExecCompletion(result.Reason)
 }

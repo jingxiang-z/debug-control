@@ -115,8 +115,8 @@ func TestJournalTailer_SizeLimit(t *testing.T) {
 		t.Errorf("exceeded max_bytes: sent %d, limit 100", result.BytesSent)
 	}
 
-	if result.EndedReason != "cap_hit" {
-		t.Errorf("expected ended_reason=cap_hit, got %s", result.EndedReason)
+	if result.EndedReason != "limit_exceeded" {
+		t.Errorf("expected ended_reason=limit_exceeded, got %s", result.EndedReason)
 	}
 
 	if !result.Truncated {

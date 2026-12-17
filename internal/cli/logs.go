@@ -53,8 +53,8 @@ func (a *app) newLogsCmd() *cobra.Command {
 	f.IntVar(&opts.Tail, "tail", 0, "Number of recent lines")
 	f.StringVar(&since, "since", "", "Journal only, RFC3339 timestamp or duration such as 10m")
 	f.BoolVarP(&opts.Follow, "follow", "f", false, "Follow new entries")
-	f.DurationVar(&duration, "max-duration", defaultLogsDurationDur, "Maximum stream duration")
-	f.IntVar(&opts.MaxBytes, "max-bytes", defaultLogsMaxBytesSize, "Maximum log bytes")
+	f.DurationVar(&duration, "max-duration", v1.DefaultOperationSeconds*time.Second, "Maximum stream duration")
+	f.IntVar(&opts.MaxBytes, "max-bytes", v1.MaxOperationBytes, "Maximum log bytes")
 	f.StringVar(&opts.OperationID, "operation-id", "", "Optional ID for cancellation")
 	return cmd
 }

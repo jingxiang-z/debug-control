@@ -127,7 +127,7 @@ func TestJournalLimits(t *testing.T) {
 		r := &memoryJournal{entries: []string{long}}
 		req := &agentv1.LogRequest{Source: &agentv1.LogRequest_JournalUnit{JournalUnit: "demo.service"}, MaxBytes: logChunkSize + 1}
 		got, res := readJournal(t, r, req)
-		if got != long[:req.MaxBytes] || res.EndedReason != "cap_hit" || !res.Truncated {
+		if got != long[:req.MaxBytes] || res.EndedReason != "limit_exceeded" || !res.Truncated {
 			t.Fatalf("result %+v", res)
 		}
 		req.MaxDurationS, req.MaxRateBytesPerSec = 1, 2

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	aglimiter "github.com/jingxiang-z/sreplane/internal/agent/limiter"
+	"github.com/jingxiang-z/sreplane/internal/operation"
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
@@ -58,7 +59,7 @@ func (e *Executor) Execute(
 	}
 
 	// Basic validation
-	if req.GetCommand() == "" {
+	if !operation.ValidCommand(req.GetCommand()) {
 		return nil, fmt.Errorf("command cannot be empty")
 	}
 
@@ -126,7 +127,7 @@ func (e *Executor) Execute(
 		if errors.Is(err, execCtx.Err()) {
 			return canceledBeforeStart(result, err), nil
 		}
-		result.Note = "failed_to_start"
+		result.Note = operation.FailedToStart
 		result.EndUnixMs = time.Now().UnixMilli()
 		return result, fmt.Errorf("failed to start command: %w", err)
 	}
@@ -147,7 +148,7 @@ func (e *Executor) Execute(
 	callbackDone := make(chan struct{})
 	stopWatch := context.AfterFunc(execCtx, func() {
 		defer close(callbackDone)
-		kill("canceled")
+		kill(operation.Canceled)
 	})
 
 	// Shared limiter across stdout/stderr
@@ -156,7 +157,7 @@ func (e *Executor) Execute(
 	// Stream stdout and stderr concurrently
 	var wg sync.WaitGroup
 	var stdoutErr, stderrErr error
-	onOverflow := func() { kill("cap_hit") }
+	onOverflow := func() { kill(operation.LimitExceeded) }
 
 	wg.Add(2)
 
@@ -209,7 +210,7 @@ func (e *Executor) Execute(
 	// Keep the process group ID reserved until the signal sender has stopped.
 	if err := waitForExit(cmd.Process.Pid); err != nil {
 		e.logger.Error("failed to observe command exit", "err", err)
-		kill("error")
+		kill(operation.Error)
 	}
 	// Normal completion disarms the callback. If cancellation already won,
 	// join the callback before Wait releases the process group ID.
@@ -221,13 +222,12 @@ func (e *Executor) Execute(
 	result.EndUnixMs = endTime.UnixMilli()
 	result.ExitCode = int32(cmd.ProcessState.ExitCode())
 	if result.Note == "" {
-		switch waitErr.(type) {
-		case nil:
-			result.Note = "ok"
-		case *exec.ExitError:
-			result.Note = "failed"
-		default:
-			result.Note = "error"
+		// ExitError also covers signal termination, which has no exit code.
+		_, exitError := waitErr.(*exec.ExitError)
+		if waitErr == nil || exitError && result.ExitCode >= 0 {
+			result.Note = operation.Exited
+		} else {
+			result.Note = operation.Error
 		}
 	}
 

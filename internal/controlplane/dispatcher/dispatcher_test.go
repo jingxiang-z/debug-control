@@ -102,13 +102,13 @@ func TestDispatcherExecHappyPath(t *testing.T) {
 	outcome := &agentv1.ExecResult{
 		RequestId: handle.RequestID,
 		ExitCode:  0,
-		Note:      "ok",
+		Note:      "exited",
 	}
 	d.HandleExecResult("machine-1", outcome)
 
 	select {
 	case ev := <-eventCh:
-		if ev.ExecResult == nil || ev.ExecResult.Note != "ok" {
+		if ev.ExecResult == nil || ev.ExecResult.Note != "exited" {
 			t.Fatalf("expected exec outcome event, got %+v", ev)
 		}
 	case <-time.After(time.Second):
@@ -220,7 +220,7 @@ func TestDispatcherRecordsExecAudit(t *testing.T) {
 		BytesStderr:  2,
 		StartUnixMs:  1_000,
 		EndUnixMs:    2_000,
-		Note:         "",
+		Note:         "exited",
 		ResolvedPath: "/usr/bin/uname",
 	})
 
@@ -265,7 +265,7 @@ func TestDispatcherRecordsLogAudit(t *testing.T) {
 	d.HandleLogResult("machine-b", &agentv1.LogResult{
 		RequestId:   handle.RequestID,
 		BytesSent:   2048,
-		EndedReason: "",
+		EndedReason: "eof",
 		StartUnixMs: 500,
 		EndUnixMs:   1500,
 	})
@@ -278,8 +278,8 @@ func TestDispatcherRecordsLogAudit(t *testing.T) {
 		if rec.Source != "file:/var/log/syslog" {
 			t.Fatalf("expected file source, got %s", rec.Source)
 		}
-		if rec.Result != "ok" {
-			t.Fatalf("expected ok result, got %s", rec.Result)
+		if rec.Result != "eof" {
+			t.Fatalf("expected eof result, got %s", rec.Result)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for log audit record")
@@ -469,7 +469,7 @@ func TestDispatchLimits(t *testing.T) {
 		wantSeconds uint32
 		wantBytes   uint64
 	}{
-		{0, 0, 300, 4 << 20}, {10, 512, 10, 512}, {301, 5 << 20, 300, 4 << 20},
+		{0, 0, 60, 4 << 20}, {10, 512, 10, 512}, {601, 512, 601, 512}, {3601, 5 << 20, 3600, 4 << 20},
 	} {
 		sender := &fakeAgentSender{}
 		d := newTestDispatcher(sender)
@@ -511,10 +511,10 @@ func TestDetachedCommandRetainsAuditUntilResult(t *testing.T) {
 	if _, err := d.DispatchExec(t.Context(), req, DispatchMetadata{}); err == nil {
 		t.Fatal("reused active ID")
 	}
-	d.HandleExecResult("node", &agentv1.ExecResult{RequestId: "same", Note: "ok"})
+	d.HandleExecResult("node", &agentv1.ExecResult{RequestId: "same", Note: "exited"})
 	select {
 	case r := <-sink.execCh:
-		if r.Actor != "alice" || r.Command != "uptime" || r.Result != "ok" {
+		if r.Actor != "alice" || r.Command != "uptime" || r.Result != "exited" {
 			t.Fatal(r)
 		}
 	case <-time.After(time.Second):
@@ -532,7 +532,12 @@ func TestAgentMissingResultExpires(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(operationLifetime + time.Second)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if d.getRequest(h.RequestID) == nil {
+			t.Fatal("retired before the agent could report its result")
+		}
+		time.Sleep(resultGracePeriod + time.Second)
 		synctest.Wait()
 		if ev := <-h.Events; ev.Err == nil || d.getRequest(h.RequestID) != nil {
 			t.Fatalf("expected interrupted operation, got %+v", ev)
@@ -562,4 +567,24 @@ func TestStaleLogHandleCannotDetachReusedID(t *testing.T) {
 	if ev := <-current.Events; ev.LogResult == nil || ev.LogResult.EndedReason != "eof" {
 		t.Fatal("stale handle interrupted the new stream")
 	}
+}
+
+func TestLongLogStreamUsesDispatchedDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newTestDispatcher(&fakeAgentSender{})
+		h, err := d.DispatchLogs(t.Context(), &LogRequest{MachineID: "node", FilePath: "/app.log", Follow: true, MaxDurationS: 7200}, DispatchMetadata{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if d.getRequest(h.RequestID) == nil {
+			t.Fatal("expired before the hour-long stream could finish")
+		}
+		time.Sleep(16 * time.Second)
+		synctest.Wait()
+		if d.getRequest(h.RequestID) != nil || (<-h.Events).Err != ErrInterrupted {
+			t.Fatal("missing result did not retire after grace period")
+		}
+	})
 }

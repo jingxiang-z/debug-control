@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jingxiang-z/sreplane/internal/agent/limiter"
+	"github.com/jingxiang-z/sreplane/internal/operation"
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
@@ -69,16 +70,16 @@ func (t *Tailer) Tail(ctx context.Context, req *agentv1.LogRequest, send ChunkSe
 	result.EndUnixMs = time.Now().UnixMilli()
 	switch {
 	case errors.Is(err, context.Canceled):
-		result.EndedReason = "canceled"
+		result.EndedReason = operation.Canceled
 	case errors.Is(err, context.DeadlineExceeded):
-		result.EndedReason = "timeout"
+		result.EndedReason = operation.Timeout
 	case errors.Is(err, errByteLimit):
-		result.EndedReason = "cap_hit"
+		result.EndedReason = operation.LimitExceeded
 	case err != nil:
-		result.EndedReason = "error"
+		result.EndedReason = operation.Error
 		return result, err
 	default:
-		result.EndedReason = "eof"
+		result.EndedReason = operation.EOF
 	}
 	return result, nil
 }

@@ -43,8 +43,8 @@ func TestExecutor_SuccessfulExecution(t *testing.T) {
 		t.Errorf("expected exit code 0, got %d", result.ExitCode)
 	}
 
-	if result.Note != "ok" {
-		t.Errorf("expected note 'ok', got %q", result.Note)
+	if result.Note != "exited" {
+		t.Errorf("expected note 'exited', got %q", result.Note)
 	}
 
 	if result.BytesStdout == 0 {
@@ -105,10 +105,10 @@ func TestExecutor_OutputTruncation(t *testing.T) {
 		name, command, note string
 		stdout, stderr      bool
 	}{
-		{"stdout", "yes", "cap_hit", true, false},
-		{"stderr", "yes >&2", "cap_hit", false, true},
-		{"exact shared limit", "printf ab; printf cd >&2", "ok", false, false},
-		{"extra byte after full chunk", "printf abcd; sleep 0.1; printf e", "cap_hit", true, false},
+		{"stdout", "yes", "limit_exceeded", true, false},
+		{"stderr", "yes >&2", "limit_exceeded", false, true},
+		{"exact shared limit", "printf ab; printf cd >&2", "exited", false, false},
+		{"extra byte after full chunk", "printf abcd; sleep 0.1; printf e", "limit_exceeded", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := &agentv1.ExecRequest{Command: "sh", Args: []string{"-c", tc.command}, TimeoutSec: 2, MaxOutputBytes: 4}
@@ -160,8 +160,8 @@ func TestExecutor_ExitCode(t *testing.T) {
 		t.Errorf("expected exit code 42, got %d", result.ExitCode)
 	}
 
-	if result.Note != "failed" {
-		t.Errorf("expected note 'failed', got %q", result.Note)
+	if result.Note != "exited" {
+		t.Errorf("expected note 'exited', got %q", result.Note)
 	}
 }
 
@@ -241,5 +241,13 @@ func TestExecutor_StderrCapture(t *testing.T) {
 
 	if result.SHA256StderrHex == "" {
 		t.Errorf("expected SHA-256 checksum for stderr")
+	}
+}
+
+func TestSignalTerminationHasNoExitCode(t *testing.T) {
+	req := &agentv1.ExecRequest{RequestId: "signal", Command: "sh", Args: []string{"-c", "kill -TERM $$"}, TimeoutSec: 5, MaxOutputBytes: 1024}
+	result, err := New(slog.Default()).Execute(t.Context(), req, func(context.Context, *agentv1.ExecChunk) error { return nil })
+	if err != nil || result.Note != "error" || result.ExitCode != -1 {
+		t.Fatalf("unexpected signal outcome %+v, %v", result, err)
 	}
 }

@@ -105,6 +105,17 @@ func TestInvalidArguments(t *testing.T) {
 			t.Errorf("accepted %q", id)
 		}
 	}
+	for _, opts := range []v1.ExecOptions{{Command: " "}, {Command: "echo", OperationID: "a/b"}} {
+		if _, err := c.Exec(t.Context(), "abc", opts); err == nil || errors.Is(err, tokenErr) {
+			t.Errorf("accepted %+v", opts)
+		}
+	}
+	if _, err := c.Logs(t.Context(), "abc", v1.LogOptions{FilePath: "x", OperationID: ".."}); err == nil || errors.Is(err, tokenErr) {
+		t.Error("accepted invalid log operation ID")
+	}
+	if _, err := c.Cancel(t.Context(), "bad\nid"); err == nil || errors.Is(err, tokenErr) {
+		t.Error("accepted invalid cancellation ID")
+	}
 	if _, err := c.Logs(t.Context(), "abc", v1.LogOptions{FilePath: "x", Since: time.Unix(0, 0)}); err == nil || errors.Is(err, tokenErr) {
 		t.Error("accepted since with file")
 	}

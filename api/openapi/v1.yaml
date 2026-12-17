@@ -405,11 +405,11 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ExecBody'
-              description: Command and arguments. Limits default to and are capped
-                at 300 seconds and 4 MiB.
+              description: Command and arguments. Timeout defaults to 60 seconds and
+                is capped at 3600 seconds. Output defaults to and is capped at 4 MiB.
               summary: request
-        description: Command and arguments. Limits default to and are capped at 300
-          seconds and 4 MiB.
+        description: Command and arguments. Timeout defaults to 60 seconds and is
+          capped at 3600 seconds. Output defaults to and is capped at 4 MiB.
         required: true
       responses:
         "200":
@@ -500,7 +500,7 @@ paths:
         name: follow
         schema:
           type: boolean
-      - description: Time limit, default and maximum 300 seconds
+      - description: Time limit, default 60 seconds, maximum 3600 seconds
         in: query
         name: maxDurationSeconds
         schema:

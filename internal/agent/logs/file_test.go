@@ -70,7 +70,7 @@ func TestFileTailerSnapshot(t *testing.T) {
 			}
 			wantReason := "eof"
 			if tc.limit > 0 {
-				wantReason = "cap_hit"
+				wantReason = "limit_exceeded"
 			}
 			if got.String() != tc.want || res.BytesSent != uint64(len(tc.want)) || res.EndedReason != wantReason || res.Truncated != tc.truncated {
 				t.Fatalf("got %d bytes, want %d, result %+v", got.Len(), len(tc.want), res)
@@ -142,7 +142,7 @@ func TestFileTailerFollowFromEnd(t *testing.T) {
 		writeLog(t, req.GetFilePath(), "fresh", os.O_APPEND)
 		time.Sleep(250 * time.Millisecond)
 		synctest.Wait()
-		if err != nil || res == nil || got.String() != "fres" || res.EndedReason != "cap_hit" || !res.Truncated {
+		if err != nil || res == nil || got.String() != "fres" || res.EndedReason != "limit_exceeded" || !res.Truncated {
 			t.Fatalf("got %q, result %+v, err %v", got.String(), res, err)
 		}
 	})

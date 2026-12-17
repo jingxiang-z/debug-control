@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 
+	"github.com/jingxiang-z/sreplane/internal/operation"
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
@@ -20,7 +21,7 @@ func (h *Operations) HandleExecRequest(ctx context.Context, req *agentv1.ExecReq
 	if requestID == "" {
 		return h.ack(ctx, requestID, "REQUEST_ID_MISSING")
 	}
-	if req.GetCommand() == "" {
+	if !operation.ValidCommand(req.GetCommand()) {
 		return h.ack(ctx, requestID, "COMMAND_MISSING")
 	}
 	if req.GetTimeoutSec() == 0 {
@@ -59,7 +60,7 @@ func (h *Operations) executeCommand(ctx context.Context, req *agentv1.ExecReques
 	if err != nil {
 		h.logger.Error("execution failed", "request_id", requestID, "err", err)
 		outcome.ExitCode = -1
-		outcome.Note = "denied"
+		outcome.Note = operation.Denied
 		if result != nil {
 			outcome.Note = result.Note
 		}

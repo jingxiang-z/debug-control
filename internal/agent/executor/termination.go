@@ -5,13 +5,14 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jingxiang-z/sreplane/internal/operation"
 	"golang.org/x/sys/unix"
 )
 
 func canceledBeforeStart(r *ExecResult, err error) *ExecResult {
-	r.Note = "canceled"
+	r.Note = operation.Canceled
 	if errors.Is(err, context.DeadlineExceeded) {
-		r.Note = "timeout"
+		r.Note = operation.Timeout
 	}
 	r.ExitCode = -1
 	r.EndUnixMs = time.Now().UnixMilli()
@@ -35,13 +36,13 @@ func waitForExit(pid int) error {
 func (e *Executor) terminate(pgid int, ctxErr error, reason string) string {
 	if err := unix.Kill(-pgid, unix.SIGKILL); err != nil && err != unix.ESRCH {
 		e.logger.Error("failed to kill command group", "pgid", pgid, "err", err)
-		return "error"
+		return operation.Error
 	}
 	switch ctxErr {
 	case context.DeadlineExceeded:
-		return "timeout"
+		return operation.Timeout
 	case context.Canceled:
-		return "canceled"
+		return operation.Canceled
 	default:
 		return reason
 	}

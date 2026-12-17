@@ -47,8 +47,8 @@ func (a *app) newExecCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.DurationVar(&timeout, "timeout", defaultExecTimeoutDur, "Command timeout")
-	f.Int64Var(&opts.MaxOutputBytes, "max-output-bytes", defaultExecMaxBytes, "Combined stdout and stderr byte limit")
+	f.DurationVar(&timeout, "timeout", v1.DefaultOperationSeconds*time.Second, "Command timeout")
+	f.Int64Var(&opts.MaxOutputBytes, "max-output-bytes", v1.MaxOperationBytes, "Combined stdout and stderr byte limit")
 	f.StringVar(&opts.OperationID, "operation-id", "", "Optional ID for cancellation")
 	return cmd
 }

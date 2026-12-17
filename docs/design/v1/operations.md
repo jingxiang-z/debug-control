@@ -21,6 +21,8 @@ ExecCommand and GetLogs each join a customer HTTP stream to an operation on a sh
 | Agent → backend | `AuditReplay` | Retry a queued outcome independently of live operations |
 | Backend → agent | `AuditAck` | Confirm a committed audit UUID |
 
+The dispatcher applies a 60-second default and a one-hour ceiling to commands and logs. It keeps the request registered for up to 15 seconds beyond the dispatched duration to receive the final result.
+
 The gRPC session carries concurrent operations. Each result ends only the operation with the matching `request_id`. The session stays open for other operations and heartbeats. A negative acknowledgment rejects a request before execution. An accepted request produces zero or more chunks and exactly one result while connected, even when it produces no output.
 
 Route responses only to the matching session, request ID and operation. Use a bounded queue per request. Fail a stalled stream explicitly so a slow reader cannot block other requests or heartbeats. The Gin handler writes each [named SSE event](api.md#streaming) in one write and flushes it. Give the write and flush a combined 10-second deadline. Clear the deadline after each successful flush so a quiet stream stays open. On a write or flush failure, detach the reader immediately and apply the same rules as for a disconnect. Translate a final outcome to `completed` and a rejection, control failure or operation failure to `error`. Emit at most one terminal event. An interruption without a result must never be reported as success.

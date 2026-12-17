@@ -60,3 +60,31 @@ func TestStreamDoesNotReplay(t *testing.T) {
 		t.Fatal("accepted JSON stream")
 	}
 }
+
+func TestCompletionContract(t *testing.T) {
+	for _, tc := range []struct {
+		payload    string
+		exec, logs bool
+	}{
+		{`{"reason":"exited","exitCode":7}`, true, false},
+		{`{"reason":"exited"}`, false, false},
+		{`{"reason":"exited","exitCode":-1}`, false, false},
+		{`{"reason":"eof"}`, false, true},
+		{`{"reason":"timeout"}`, true, true},
+		{`{"reason":"canceled"}`, true, true},
+		{`{"reason":"limit_exceeded"}`, true, true},
+		{`{"reason":"unexpected"}`, false, false},
+	} {
+		for _, exec := range []bool{true, false} {
+			s := Stream{exec: exec, started: true}
+			_, err := s.decode("completed", []byte(tc.payload))
+			want := tc.logs
+			if exec {
+				want = tc.exec
+			}
+			if (err == nil) != want {
+				t.Errorf("exec=%t payload=%s: %v", exec, tc.payload, err)
+			}
+		}
+	}
+}

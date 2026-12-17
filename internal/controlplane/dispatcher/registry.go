@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
+	"github.com/jingxiang-z/sreplane/internal/operation"
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
@@ -20,7 +21,7 @@ const (
 	requestKindLogs
 )
 
-const operationLifetime = 300*time.Second + 15*time.Second
+const resultGracePeriod = 15 * time.Second
 
 // The dispatcher lock protects only map membership. Release it before
 // locking a request, then recheck ownership because IDs can be reused.
@@ -66,8 +67,8 @@ func (d *Dispatcher) getRequest(requestID string) *requestState {
 
 // The session owns the request after dispatch, even if the HTTP client leaves.
 // Allow the agent time to report a result after the operation limit.
-func (d *Dispatcher) watchLocked(state *requestState) {
-	lifetime, release := context.WithTimeout(state.session.Context(), operationLifetime)
+func (d *Dispatcher) watchLocked(state *requestState, seconds uint32) {
+	lifetime, release := context.WithTimeout(state.session.Context(), time.Duration(seconds)*time.Second+resultGracePeriod)
 	stop := context.AfterFunc(lifetime, func() { d.abort(state, ErrInterrupted) })
 	state.stop = func() {
 		stop()
@@ -119,7 +120,7 @@ func (d *Dispatcher) abort(state *requestState, err error) {
 		return
 	}
 	if errors.Is(err, ErrInterrupted) && state.metadata.deliveryID == "" {
-		d.recordFailure(state, "interrupted")
+		d.recordFailure(state, operation.Interrupted)
 	}
 	if err != nil && !state.detached {
 		select {

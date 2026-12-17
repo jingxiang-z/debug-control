@@ -64,6 +64,8 @@ srectl logs "$MACHINE_ID" --unit kubelet --tail 100 -f
 srectl cancel "$OPERATION_ID"
 ```
 
+Exec and logs default to 60 seconds and 4 MiB of output. Use `--timeout 1h` for a long command or `--max-duration 1h` for a log stream. The server caps both at one hour and 4 MiB. A zero duration selects the default.
+
 For files, `--tail N` starts at the last N lines. Without a positive tail count, a snapshot starts at the beginning and `--follow` starts at the current end. Follow mode restarts at the beginning after detected truncation or rotation.
 
 For journal logs, `--unit kubelet` selects `kubelet.service`. Use `--since` with a duration or RFC 3339 timestamp to select entries at or after that time. With both `--tail N` and `--since`, only entries in the last N that meet the time filter are returned. Without either filter, `--follow` starts with new entries.

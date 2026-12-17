@@ -956,7 +956,7 @@ type ExecResult struct {
 	RequestId string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	// Result & provenance
 	ExitCode     int32  `protobuf:"varint,2,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
-	Note         string `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`                                     // "timeout","canceled","killed_by_cap", etc.
+	Note         string `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`                                     // "exited", "timeout", "canceled", "limit_exceeded" or a failure reason
 	ResolvedPath string `protobuf:"bytes,5,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"` // absolute binary executed
 	// Integrity & accounting (hex-encoded SHA-256)
 	BytesStdout     uint64 `protobuf:"varint,6,opt,name=bytes_stdout,json=bytesStdout,proto3" json:"bytes_stdout,omitempty"`
@@ -1159,7 +1159,7 @@ type LogResult struct {
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	BytesSent     uint64                 `protobuf:"varint,3,opt,name=bytes_sent,json=bytesSent,proto3" json:"bytes_sent,omitempty"`
 	Truncated     bool                   `protobuf:"varint,4,opt,name=truncated,proto3" json:"truncated,omitempty"`
-	EndedReason   string                 `protobuf:"bytes,5,opt,name=ended_reason,json=endedReason,proto3" json:"ended_reason,omitempty"` // "eof","canceled","timeout","cap_hit"
+	EndedReason   string                 `protobuf:"bytes,5,opt,name=ended_reason,json=endedReason,proto3" json:"ended_reason,omitempty"` // "eof", "canceled", "timeout", "limit_exceeded" or "error"
 	StartUnixMs   int64                  `protobuf:"varint,6,opt,name=start_unix_ms,json=startUnixMs,proto3" json:"start_unix_ms,omitempty"`
 	EndUnixMs     int64                  `protobuf:"varint,7,opt,name=end_unix_ms,json=endUnixMs,proto3" json:"end_unix_ms,omitempty"`
 	AuditId       string                 `protobuf:"bytes,8,opt,name=audit_id,json=auditId,proto3" json:"audit_id,omitempty"`

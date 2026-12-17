@@ -122,9 +122,9 @@ func (a *app) copyOutput(stream *v1.Stream) error {
 				return nil
 			}
 			switch result.Reason {
-			case "exited", "eof":
+			case v1.ReasonExited, v1.ReasonEOF:
 				return nil
-			case "limit_exceeded":
+			case v1.ReasonLimitExceeded:
 				fmt.Fprintln(a.stderr, "Output limit reached")
 				return nil
 			default:

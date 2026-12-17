@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 )
 
 type testSession struct {
+	apiURL     string
 	ctx        context.Context
 	disconnect context.CancelFunc
 	sent       chan *agentv1.LinkMsg
@@ -54,6 +57,7 @@ func operations(t *testing.T, permission string) (*testSession, *v1.Client) {
 		return authz.SubjectAccessReviewStatus{Allowed: spec.User == "alice" && (grant == permission || permission != "" && grant == "create cancellations")}
 	})})
 	ts := httptest.NewServer(h)
+	a.apiURL = ts.URL
 	t.Cleanup(func() { cancel(); ts.Close() })
 	hc := ts.Client()
 	hc.Timeout = 4 * time.Second
@@ -94,14 +98,14 @@ func checkHTTP(t *testing.T, err error, want int) {
 
 func TestExecStream(t *testing.T) {
 	a, c := operations(t, "create exec")
-	opts := v1.ExecOptions{Command: "echo", Args: []string{"a b"}, OperationID: "op-1", TimeoutSeconds: 999}
+	opts := v1.ExecOptions{Command: "echo", Args: []string{"a b"}, OperationID: "op-1", TimeoutSeconds: 9999}
 	s, err := c.Exec(t.Context(), id, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 	req := receive(t, a.sent).GetExecRequest()
-	if req.MachineId != id || req.Actor != "alice" || req.Args[0] != "a b" || req.TimeoutSec != 300 || req.MaxOutputBytes != 4<<20 {
+	if req.MachineId != id || req.Actor != "alice" || req.Args[0] != "a b" || req.TimeoutSec != 3600 || req.MaxOutputBytes != 4<<20 {
 		t.Fatal(req)
 	}
 	if start := nextEvent(t, s); start.OperationID != "op-1" {
@@ -114,7 +118,7 @@ func TestExecStream(t *testing.T) {
 	if ch := nextEvent(t, s); ch.Seq != 3 || ch.Stream != "stderr" || string(ch.Data) != "\x00\xff" {
 		t.Fatal(ch)
 	}
-	a.HandleExecResult(id, &agentv1.ExecResult{RequestId: "op-1", Note: "failed", ExitCode: 7, BytesStderr: 2})
+	a.HandleExecResult(id, &agentv1.ExecResult{RequestId: "op-1", Note: "exited", ExitCode: 7, BytesStderr: 2})
 	r := nextEvent(t, s).Completed
 	if r == nil || r.Reason != "exited" || *r.ExitCode != 7 || r.BytesStderr != 2 {
 		t.Fatal(r)
@@ -139,7 +143,7 @@ func TestFollowCancel(t *testing.T) {
 	defer s.Close()
 	op := nextEvent(t, s).OperationID
 	req := receive(t, a.sent).GetLogRequest()
-	if req.RequestId != op || req.GetJournalUnit() != "kubelet" || req.SinceUnixMs != since.UnixMilli() || req.TailLines != 10000 || !req.Follow {
+	if req.RequestId != op || req.GetJournalUnit() != "kubelet" || req.SinceUnixMs != since.UnixMilli() || req.MaxDurationS != 60 || req.TailLines != 10000 || !req.Follow {
 		t.Fatal(req)
 	}
 	accepted, err := c.Cancel(t.Context(), op)
@@ -201,8 +205,8 @@ func TestExecSurvivesDisconnect(t *testing.T) {
 	op := nextEvent(t, s).OperationID
 	receive(t, a.sent)
 	s.Close()
-	a.HandleExecResult(id, &agentv1.ExecResult{RequestId: op, Note: "ok"})
-	if rec := receive(t, a.exec); rec.RequestID != op || rec.Result != "ok" || len(a.sent) != 0 {
+	a.HandleExecResult(id, &agentv1.ExecResult{RequestId: op, Note: "exited"})
+	if rec := receive(t, a.exec); rec.RequestID != op || rec.Result != "exited" || len(a.sent) != 0 {
 		t.Fatal(rec)
 	}
 }
@@ -241,10 +245,22 @@ func TestEmptyLogCompletion(t *testing.T) {
 }
 
 func TestInvalidOperations(t *testing.T) {
-	a, c := operations(t, "create exec")
-	for _, opts := range []v1.ExecOptions{{Command: "  "}, {Command: "uptime", OperationID: "a/b"}, {Command: "uptime", OperationID: ".."}} {
-		_, err := c.Exec(t.Context(), id, opts)
-		checkHTTP(t, err, 400)
+	a, _ := operations(t, "create exec")
+	for _, body := range []string{`{"command":"  "}`, `{"command":"uptime","operationId":"a/b"}`, `{"command":"uptime","operationId":".."}`} {
+		req, err := http.NewRequestWithContext(t.Context(), "POST", a.apiURL+"/api/v1/machines/"+id+"/exec", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer valid")
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 400 {
+			t.Errorf("body %s returned %d", body, resp.StatusCode)
+		}
 	}
 	if len(a.sent) > 0 {
 		t.Fatal("invalid operation reached agent")

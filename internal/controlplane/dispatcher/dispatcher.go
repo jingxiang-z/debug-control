@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
+	"github.com/jingxiang-z/sreplane/internal/operation"
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
@@ -60,20 +61,12 @@ func New(cfg Config) *Dispatcher {
 	}
 }
 
-// Bound every dispatch, including requests from clients that omit limits.
-func bounded[T uint32 | uint64](requested, maximum T) T {
-	if requested == 0 || requested > maximum {
-		return maximum
-	}
-	return requested
-}
-
 // DispatchExec sends an Exec request to the target agent and returns a handle for streaming responses.
 func (d *Dispatcher) DispatchExec(ctx context.Context, req *ExecRequest, meta DispatchMetadata) (*StreamHandle, error) {
 	if req.MachineID == "" {
 		return nil, fmt.Errorf("%w: machine_id is required", ErrInvalidOperation)
 	}
-	if req.Command == "" {
+	if !operation.ValidCommand(req.Command) {
 		return nil, fmt.Errorf("%w: command is required", ErrInvalidOperation)
 	}
 
@@ -93,12 +86,12 @@ func (d *Dispatcher) DispatchExec(ctx context.Context, req *ExecRequest, meta Di
 		MachineId:      req.MachineID,
 		Command:        req.Command,
 		Args:           state.metadata.args,
-		TimeoutSec:     bounded(req.TimeoutSec, 300),
-		MaxOutputBytes: bounded(req.MaxOutputBytes, 4<<20),
+		TimeoutSec:     operation.DurationSeconds(req.TimeoutSec),
+		MaxOutputBytes: operation.OutputBytes(req.MaxOutputBytes),
 		Actor:          state.metadata.actor,
 	}
 
-	return d.send(ctx, state, &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_ExecRequest{ExecRequest: exec}})
+	return d.send(ctx, state, exec.TimeoutSec, &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_ExecRequest{ExecRequest: exec}})
 }
 
 // DispatchLogs sends a Logs request to the target agent and returns a streaming handle.
@@ -107,23 +100,9 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *LogRequest, meta Dis
 		return nil, fmt.Errorf("%w: machine_id is required", ErrInvalidOperation)
 	}
 
-	hasFile := req.FilePath != ""
-	hasJournal := req.JournalUnit != ""
-	if !hasFile && !hasJournal {
-		return nil, fmt.Errorf("%w: either file_path or journal_unit must be specified", ErrInvalidOperation)
-	}
-	if hasFile && req.SinceUnixMs != 0 {
-		return nil, fmt.Errorf("%w: since requires a journal unit", ErrInvalidOperation)
-	}
-	if hasFile && hasJournal {
-		return nil, fmt.Errorf("%w: file_path and journal_unit are mutually exclusive", ErrInvalidOperation)
-	}
-
-	source := ""
-	if hasFile {
-		source = "file:" + req.FilePath
-	} else {
-		source = "journal:" + req.JournalUnit
+	source, err := operation.LogSource(req.FilePath, req.JournalUnit, req.SinceUnixMs != 0)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidOperation, err)
 	}
 
 	auditMeta := auditMetadata{
@@ -139,25 +118,25 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *LogRequest, meta Dis
 	logs := &agentv1.LogRequest{
 		RequestId:          state.id,
 		MachineId:          req.MachineID,
-		TailLines:          min(req.TailLines, 10000),
+		TailLines:          min(req.TailLines, operation.MaxTailLines),
 		SinceUnixMs:        req.SinceUnixMs,
 		Follow:             req.Follow,
-		MaxDurationS:       bounded(req.MaxDurationS, 300),
-		MaxBytes:           bounded(req.MaxBytes, 4<<20),
-		MaxRateBytesPerSec: 1 << 20,
+		MaxDurationS:       operation.DurationSeconds(req.MaxDurationS),
+		MaxBytes:           operation.OutputBytes(req.MaxBytes),
+		MaxRateBytesPerSec: operation.MaxLogBytesPerSecond,
 		Actor:              state.metadata.actor,
 	}
 
-	if hasFile {
+	if req.FilePath != "" {
 		logs.Source = &agentv1.LogRequest_FilePath{FilePath: req.FilePath}
 	} else {
 		logs.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: req.JournalUnit}
 	}
 
-	return d.send(ctx, state, &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_LogRequest{LogRequest: logs}})
+	return d.send(ctx, state, logs.MaxDurationS, &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_LogRequest{LogRequest: logs}})
 }
 
-func (d *Dispatcher) send(ctx context.Context, state *requestState, msg *agentv1.LinkMsg) (*StreamHandle, error) {
+func (d *Dispatcher) send(ctx context.Context, state *requestState, seconds uint32, msg *agentv1.LinkMsg) (*StreamHandle, error) {
 	session, err := d.agentSender.Session(state.metadata.machine)
 	if err != nil {
 		d.abort(state, nil)
@@ -182,6 +161,6 @@ func (d *Dispatcher) send(ctx context.Context, state *requestState, msg *agentv1
 		d.finishLocked(state)
 		return nil, err
 	}
-	d.watchLocked(state)
+	d.watchLocked(state, seconds)
 	return &StreamHandle{RequestID: state.id, Events: state.events, state: state}, nil
 }

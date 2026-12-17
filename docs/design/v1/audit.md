@@ -14,6 +14,8 @@ The backend records denied ExecCommand and GetLogs attempts and the terminal out
 
 `GET /audits` returns a page of `AuditRecord` objects. `GET /audits/{id}` looks up a single record by its PostgreSQL primary key, `audit_records.id`. Use the same JSON representation for both endpoints. Map the stored `request_id` and `machine` to `operationId` and `machineId`. Keep the action filters `exec` and `logs`.
 
+Use the same completion reasons as the [operation stream](api.md#streaming). For `exited`, inspect `exitCode` to determine whether the command succeeded.
+
 Exclude command output and log contents from both PostgreSQL and the local queue.
 
 ```json
@@ -24,7 +26,7 @@ Exclude command output and log contents from both PostgreSQL and the local queue
   "action": "exec",
   "actor": "operator",
   "command": "uptime",
-  "result": "ok",
+  "result": "exited",
   "exitCode": 0
 }
 ```

@@ -102,7 +102,7 @@ bin/srectl logs 00000000000000000000000000000001 --file /var/log/sred-demo/agent
 bin/srectl cancel demo-follow
 ```
 
-The CLI defaults to 30 seconds for commands and log streams. Change those limits with `--timeout` and `--max-duration` respectively. The server caps operations at 300 seconds and 4 MiB. Use `bin/srectl exec --help` or `bin/srectl logs --help` for all options.
+The CLI and API default to 60 seconds for commands and log streams. Change those limits with `--timeout` and `--max-duration` respectively. The server caps operations at one hour and 4 MiB. Use `bin/srectl exec --help` or `bin/srectl logs --help` for all options.
 
 ## REST API
 

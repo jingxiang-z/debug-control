@@ -37,7 +37,7 @@ not generate or retain their values in the release configuration. The server use
 its Kubernetes service account for TokenReview, SubjectAccessReview, and Machine
 inventory access.
 
-The REST API uses a separate `<server-name>-http` ClusterIP Service. Set `httpService.port` to change its service port (default 8080). The container listens on HTTP port 8080. Disable proxy buffering for exec and log streams and allow idle intervals up to the 300-second operation limit. Keep bearer tokens on trusted networks and terminate TLS before exposing this Service to clients. The [development guide](../../dev/README.md#rest-api) shows loopback port forwarding.
+The REST API uses a separate `<server-name>-http` ClusterIP Service. Set `httpService.port` to change its service port (default 8080). The container listens on HTTP port 8080. Disable proxy buffering for exec and log streams and allow idle intervals longer than the one-hour operation limit plus 15 seconds for result delivery. Keep bearer tokens on trusted networks and terminate TLS before exposing this Service to clients. The [development guide](../../dev/README.md#rest-api) shows loopback port forwarding.
 
 The agent-only gRPC Service defaults to ClusterIP. Configure `service.type` for the deployment's
 networking; `service.nodePort` optionally selects a fixed NodePort. Resource

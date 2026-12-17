@@ -9,6 +9,7 @@ import (
 
 	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
+	"github.com/jingxiang-z/sreplane/internal/operation"
 )
 
 const (
@@ -53,9 +54,9 @@ func (d *Dispatcher) recordCancellation(state *requestState, actor string) {
 func (d *Dispatcher) recordOutcome(state *requestState, event Event) {
 	switch {
 	case errors.Is(event.Err, ErrRejected):
-		d.recordFailure(state, "denied")
+		d.recordFailure(state, operation.Denied)
 	case event.Err != nil:
-		d.recordFailure(state, "error")
+		d.recordFailure(state, operation.Error)
 	case event.ExecResult != nil:
 		d.recordExecAudit(event.ExecResult, state.metadata)
 	case event.LogResult != nil:
@@ -83,7 +84,7 @@ func (d *Dispatcher) recordExecAudit(outcome *ExecResult, meta auditMetadata) {
 		Machine:          cmp.Or(meta.machine, "unknown"),
 		Command:          meta.command,
 		Args:             meta.args,
-		Result:           cmp.Or(outcome.Note, "ok"),
+		Result:           cmp.Or(outcome.Note, operation.Error),
 		ExitCode:         outcome.ExitCode,
 		BytesTransferred: clampUintToInt(outcome.BytesStdout + outcome.BytesStderr),
 		StartTime:        start,
@@ -115,7 +116,7 @@ func (d *Dispatcher) recordLogAudit(outcome *LogResult, meta auditMetadata) {
 		Actor:            cmp.Or(meta.actor, auditActorUnknown),
 		Machine:          cmp.Or(meta.machine, "unknown"),
 		Source:           cmp.Or(meta.logSource, "unknown"),
-		Result:           cmp.Or(outcome.EndedReason, "ok"),
+		Result:           cmp.Or(outcome.EndedReason, operation.Error),
 		BytesTransferred: clampUintToInt(outcome.BytesSent),
 		StartTime:        start,
 		EndTime:          end,
@@ -191,8 +192,8 @@ func clampUintToInt(value uint64) int64 {
 func (d *Dispatcher) RecordDenied(op Attempt) {
 	now := time.Now().UTC()
 	if op.Source != "" {
-		d.writeLogAudit(auditlog.LogRecord{RequestID: op.OperationID, Actor: op.Actor, Machine: op.MachineID, Source: op.Source, Result: "denied", StartTime: now, EndTime: now, RecordedAt: now})
+		d.writeLogAudit(auditlog.LogRecord{RequestID: op.OperationID, Actor: op.Actor, Machine: op.MachineID, Source: op.Source, Result: operation.Denied, StartTime: now, EndTime: now, RecordedAt: now})
 		return
 	}
-	d.writeExecAudit(auditlog.ExecRecord{RequestID: op.OperationID, Actor: op.Actor, Machine: op.MachineID, Command: op.Command, Args: op.Args, Result: "denied", ExitCode: -1, StartTime: now, EndTime: now, RecordedAt: now})
+	d.writeExecAudit(auditlog.ExecRecord{RequestID: op.OperationID, Actor: op.Actor, Machine: op.MachineID, Command: op.Command, Args: op.Args, Result: operation.Denied, ExitCode: -1, StartTime: now, EndTime: now, RecordedAt: now})
 }

@@ -30,7 +30,7 @@ func TestOperationCommands(t *testing.T) {
 				"event: completed\ndata: {\"reason\":\"exited\",\"exitCode\":17}\n\n")
 		case "GET /api/v1/machines/node/logs":
 			q := r.URL.Query()
-			if q.Get("unit") != "kubelet" || q.Get("follow") != "true" || q.Get("tail") != "5" || q.Get("since") != "2026-01-01T00:00:00Z" {
+			if q.Get("maxDurationSeconds") != "60" || q.Get("unit") != "kubelet" || q.Get("follow") != "true" || q.Get("tail") != "5" || q.Get("since") != "2026-01-01T00:00:00Z" {
 				t.Errorf("logs: %v", q)
 			}
 			fmt.Fprint(w, "event: started\ndata: {\"id\":\"op\"}\n\nevent: chunk\ndata: {\"seq\":0,\"data\":\"b2sK\"}\n\nevent: completed\ndata: {\"reason\":\"eof\"}\n\n")

@@ -7,6 +7,15 @@ import (
 	"time"
 
 	"github.com/jingxiang-z/sreplane/internal/openapi/v1"
+	"github.com/jingxiang-z/sreplane/internal/operation"
+)
+
+// Exec and Logs use these defaults when a limit is omitted or zero.
+const (
+	DefaultOperationSeconds = operation.DefaultSeconds
+	MaxOperationSeconds     = operation.MaxSeconds
+	MaxOperationBytes       = operation.MaxBytes
+	MaxTailLines            = operation.MaxTailLines
 )
 
 // ExecOptions specifies a command and its argument vector without shell expansion.
@@ -43,10 +52,13 @@ func acceptStream(_ context.Context, r *http.Request) error {
 
 // Exec starts one command. Close the returned stream when finished.
 func (c *Client) Exec(ctx context.Context, machineID string, o ExecOptions) (*Stream, error) {
+	if o.OperationID != "" && !operation.ValidID(o.OperationID) {
+		return nil, errors.New("invalid operation ID")
+	}
 	if !validPathID(machineID) {
 		return nil, errors.New("invalid machine ID")
 	}
-	if o.Command == "" || o.TimeoutSeconds < 0 || o.MaxOutputBytes < 0 {
+	if !operation.ValidCommand(o.Command) || o.TimeoutSeconds < 0 || o.MaxOutputBytes < 0 {
 		return nil, errors.New("invalid command or limits")
 	}
 	body := openapi.ExecBody{Command: o.Command, OperationId: optional(o.OperationID), TimeoutSeconds: optional(o.TimeoutSeconds), MaxOutputBytes: optional(o.MaxOutputBytes)}
@@ -62,14 +74,14 @@ func (c *Client) Exec(ctx context.Context, machineID string, o ExecOptions) (*St
 
 // Logs opens a snapshot or a live stream. Closing it stops log collection.
 func (c *Client) Logs(ctx context.Context, machineID string, o LogOptions) (*Stream, error) {
+	if o.OperationID != "" && !operation.ValidID(o.OperationID) {
+		return nil, errors.New("invalid operation ID")
+	}
 	if !validPathID(machineID) {
 		return nil, errors.New("invalid machine ID")
 	}
-	if (o.FilePath == "") == (o.JournalUnit == "") {
-		return nil, errors.New("specify exactly one file or journal unit")
-	}
-	if o.FilePath != "" && !o.Since.IsZero() {
-		return nil, errors.New("since requires a journal unit")
+	if _, err := operation.LogSource(o.FilePath, o.JournalUnit, !o.Since.IsZero()); err != nil {
+		return nil, err
 	}
 	if o.Tail < 0 || o.MaxDurationSeconds < 0 || o.MaxBytes < 0 {
 		return nil, errors.New("negative log limit")
@@ -95,7 +107,7 @@ type Cancellation struct {
 }
 
 func (c *Client) Cancel(ctx context.Context, operationID string) (*Cancellation, error) {
-	if !validPathID(operationID) {
+	if !operation.ValidID(operationID) {
 		return nil, errors.New("invalid operation ID")
 	}
 	r, err := c.api.CancelOperationWithResponse(ctx, operationID)

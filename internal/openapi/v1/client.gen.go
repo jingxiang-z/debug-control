@@ -153,7 +153,7 @@ type GetLogsParams struct {
 	// Follow Follow new entries
 	Follow *bool `form:"follow,omitempty" json:"follow,omitempty"`
 
-	// MaxDurationSeconds Time limit, default and maximum 300 seconds
+	// MaxDurationSeconds Time limit, default 60 seconds, maximum 3600 seconds
 	MaxDurationSeconds *int `form:"maxDurationSeconds,omitempty" json:"maxDurationSeconds,omitempty"`
 
 	// MaxBytes Byte limit, default and maximum 4 MiB

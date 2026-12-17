@@ -34,7 +34,7 @@ Machine lookups require the full ID. Audit records reference the machine and ope
 - GetAudit returns the same `AuditRecord` shape as a list item. A malformed UUID returns 400. A valid UUID with no matching record returns 404.
 - ExecCommand accepts a JSON body with `command`, `args`, `timeoutSeconds` and `maxOutputBytes`.
 - GetLogs takes query parameters. Supply exactly one of `file` and `unit`. Optional parameters are `tail`, `since` (RFC 3339, journal units only), `follow`, `maxDurationSeconds` and `maxBytes`. For example, `GET /api/v1/machines/{id}/logs?unit=kubelet&tail=100&follow=true`. Omit query strings from access logs to avoid recording sensitive paths.
-- Callers may supply `operationId` in the command body or log query. Otherwise the server assigns one. Cap each operation at 300 seconds and 4 MiB. Zero or omitted limits select those caps. Log streams also have a 1 MiB/s rate limit and a maximum tail of 10,000 lines.
+- Callers may supply `operationId` in the command body or log query. Otherwise the server assigns one. For commands and logs, zero or omitted limits select 60 seconds and 4 MiB. Cap explicit requests at 3,600 seconds and 4 MiB. Log streams also have a 1 MiB/s rate limit and a maximum tail of 10,000 lines.
 - CancelOperation returns 202 with `{"id":"op-123","accepted":true}` when forwarded. The original stream reports the outcome. An unknown operation returns 404.
 
 ## Errors
@@ -66,7 +66,7 @@ data: {"reason":"exited","exitCode":0,"bytesStdout":3,"bytesStderr":0,"truncated
 
 After `started`, expect zero or more chunks and exactly one terminal event (`completed` or `error`). EOF before either terminal event means interruption. A cancellation response only confirms forwarding. Read the original stream for the final outcome.
 
-Command completion includes a reason, exit code when available, byte counts and truncation flags for stdout and stderr. Log completion reports the reason, bytes sent and truncation. For example, a log stream that reaches its byte limit ends with this event.
+Normal command completion uses `exited` with the process exit code, including a nonzero code. A log snapshot ends with `eof`. Both operations can end with `timeout`, `canceled` or `limit_exceeded`. Command completion includes byte counts and truncation flags for stdout and stderr. Log completion reports the reason, bytes sent and truncation. For example, a log stream that reaches its byte limit ends with this event.
 
 ```text
 event: completed
