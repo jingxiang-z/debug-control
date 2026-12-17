@@ -214,10 +214,13 @@ func (s server) stream(c *gin.Context, h *dispatcher.StreamHandle, err error) {
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-cache")
 	c.Header("X-Accel-Buffering", "no")
+	writer := newEventWriter(c.Writer)
 	emit := func(name string, data gin.H) bool {
-		c.SSEvent(name, data)
-		c.Writer.Flush()
-		return len(c.Errors) == 0
+		if err := writer.emit(name, data); err != nil {
+			_ = c.Error(err)
+			return false
+		}
+		return true
 	}
 	if !emit("started", gin.H{"id": h.RequestID}) {
 		return
@@ -253,7 +256,7 @@ func operationEvent(ev dispatcher.Event) (string, gin.H) {
 	if r := ev.ExecResult; r != nil {
 		reason := r.Note
 		switch reason {
-		case "ok", "failed", "exited", "":
+		case "ok", "failed", "exited":
 			if r.ExitCode < 0 {
 				return "error", gin.H{"code": "exec_failed", "message": "command terminated without an exit code"}
 			}
@@ -270,12 +273,16 @@ func operationEvent(ev dispatcher.Event) (string, gin.H) {
 		}
 		return "completed", data
 	}
-	if r := ev.LogResult; r != nil && r.EndedReason != "error" && r.EndedReason != "" {
+	if r := ev.LogResult; r != nil {
 		reason := r.EndedReason
-		if reason == "cap_hit" {
+		switch reason {
+		case "cap_hit":
 			reason = "limit_exceeded"
+		case "eof", "timeout", "canceled":
+		default:
+			return "error", gin.H{"code": "logs_failed", "message": "log collection failed"}
 		}
 		return "completed", gin.H{"reason": reason, "bytesSent": r.BytesSent, "truncated": r.Truncated}
 	}
-	return "error", gin.H{"code": "logs_failed", "message": "log collection failed"}
+	return "error", gin.H{"code": "interrupted", "message": "operation interrupted"}
 }
