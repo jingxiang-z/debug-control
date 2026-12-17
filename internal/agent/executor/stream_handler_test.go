@@ -297,10 +297,9 @@ func TestStreamOutput_LargeData(t *testing.T) {
 	reader := bytes.NewReader(data)
 
 	var chunks []*agentv1.ExecChunk
-	var totalChunkData []byte
+
 	chunkSender := func(chunk *agentv1.ExecChunk) {
 		chunks = append(chunks, chunk)
-		totalChunkData = append(totalChunkData, chunk.Data...)
 	}
 
 	totalBytes, sha256Hex, truncated, err := StreamOutput(
@@ -324,7 +323,11 @@ func TestStreamOutput_LargeData(t *testing.T) {
 		t.Errorf("expected no truncation")
 	}
 
-	// Verify reassembled data matches original
+	// The gRPC writer can consume queued chunks after the reader has finished.
+	var totalChunkData []byte
+	for _, chunk := range chunks {
+		totalChunkData = append(totalChunkData, chunk.Data...)
+	}
 	if !bytes.Equal(totalChunkData, data) {
 		t.Errorf("reassembled data doesn't match original")
 	}

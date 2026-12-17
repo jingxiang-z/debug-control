@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -35,34 +36,18 @@ func StreamOutput(
 		// Read next chunk
 		n, readErr := reader.Read(buf)
 		if n > 0 {
-			data := buf[:n]
-
-			// Apply shared limiter if configured
+			// A full budget can still be an exact fit. Only discarded bytes
+			// indicate truncation, including on a subsequent read.
+			allowed := n
 			if sizeLimiter != nil {
-				allowed, limitHit := sizeLimiter.Consume(len(data))
-				if allowed == 0 {
-					truncated = true
-					break
-				}
-				if allowed < len(data) {
-					data = data[:allowed]
-					truncated = true
-				}
-				if limitHit {
-					totalBytes += uint64(len(data))
-					hasher.Write(data)
-					chunk := &agentv1.ExecChunk{
-						RequestId: requestID,
-						Stream:    stream,
-						Data:      data,
-						Seq:       seq,
-					}
-					chunkSender(chunk)
-					seq++
-					break
-				}
+				allowed, _ = sizeLimiter.Consume(n)
 			}
-
+			truncated = allowed < n
+			if allowed == 0 {
+				break
+			}
+			// The asynchronous writer may still own this chunk on the next read.
+			data := bytes.Clone(buf[:allowed])
 			totalBytes += uint64(len(data))
 			hasher.Write(data)
 

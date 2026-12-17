@@ -99,44 +99,36 @@ func TestExecutor_Timeout(t *testing.T) {
 	}
 }
 
-// TestExecutor_OutputTruncation tests byte limit enforcement
 func TestExecutor_OutputTruncation(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-	executor := New(logger)
-
-	// Execute command that produces lots of output
-	// Use 'yes' which repeats 'y' indefinitely
-	req := &agentv1.ExecRequest{
-		RequestId:      "test-req-4",
-		Command:        "yes",
-		Args:           []string{},
-		TimeoutSec:     10,
-		MaxOutputBytes: 1024, // Only 1KB allowed
-	}
-
-	var totalBytes uint64
-	chunkSender := func(chunk *agentv1.ExecChunk) {
-		totalBytes += uint64(len(chunk.Data))
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	result, err := executor.Execute(ctx, req, chunkSender)
-
-	// Should complete (either timeout or truncation)
-	if err != nil {
-		t.Fatalf("execution failed: %v", err)
-	}
-
-	// Should be truncated
-	if !result.TruncatedStdout {
-		t.Errorf("expected stdout to be truncated")
-	}
-
-	// Should not exceed byte limit by much
-	if result.BytesStdout > 1024 {
-		t.Errorf("stdout exceeded byte limit: got %d bytes, limit 1024", result.BytesStdout)
+	for _, tc := range []struct {
+		name, command, note string
+		stdout, stderr      bool
+	}{
+		{"stdout", "yes", "cap_hit", true, false},
+		{"stderr", "yes >&2", "cap_hit", false, true},
+		{"exact shared limit", "printf ab; printf cd >&2", "ok", false, false},
+		{"extra byte after full chunk", "printf abcd; sleep 0.1; printf e", "cap_hit", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := &agentv1.ExecRequest{Command: "sh", Args: []string{"-c", tc.command}, TimeoutSec: 2, MaxOutputBytes: 4}
+			var stdout, stderr uint64
+			result, err := New(slog.Default()).Execute(t.Context(), req, func(ch *agentv1.ExecChunk) {
+				if ch.Stream == agentv1.ExecStream_STDOUT {
+					stdout += uint64(len(ch.Data))
+				} else {
+					stderr += uint64(len(ch.Data))
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Note != tc.note || result.TruncatedStdout != tc.stdout || result.TruncatedStderr != tc.stderr {
+				t.Fatalf("expected %s with truncation stdout=%t stderr=%t, got %+v", tc.note, tc.stdout, tc.stderr, result)
+			}
+			if stdout+stderr != req.MaxOutputBytes || stdout != result.BytesStdout || stderr != result.BytesStderr {
+				t.Fatalf("sent %d stdout and %d stderr bytes, result %+v", stdout, stderr, result)
+			}
+		})
 	}
 }
 

@@ -210,6 +210,20 @@ func (e *Executor) Execute(
 	var wg sync.WaitGroup
 	var stdoutErr, stderrErr error
 
+	// A writer can block forever once either pipe stops being read. Kill
+	// the group before waiting for the other reader, which can then drain
+	// any buffered data. Only the first overflow needs to signal the group.
+	var capped bool
+	stopForOverflow := sync.OnceFunc(func() {
+		if execCtx.Err() != nil {
+			return
+		}
+		capped = true
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
+			e.logger.Error("failed to stop command at output limit", "request_id", req.GetRequestId(), "err", err)
+		}
+	})
+
 	wg.Add(2)
 
 	// Stream stdout
@@ -223,6 +237,9 @@ func (e *Executor) Execute(
 			outputLimiter,
 			chunkSender,
 		)
+		if trunc {
+			stopForOverflow()
+		}
 		result.BytesStdout = bytes
 		result.SHA256StdoutHex = sha
 		result.TruncatedStdout = trunc
@@ -240,6 +257,9 @@ func (e *Executor) Execute(
 			outputLimiter,
 			chunkSender,
 		)
+		if trunc {
+			stopForOverflow()
+		}
 		result.BytesStderr = bytes
 		result.SHA256StderrHex = sha
 		result.TruncatedStderr = trunc
@@ -325,10 +345,8 @@ func (e *Executor) Execute(
 	}
 
 	// Check if truncated due to byte cap
-	if result.TruncatedStdout || result.TruncatedStderr {
-		if result.Note == "ok" {
-			result.Note = "cap_hit"
-		}
+	if capped {
+		result.Note = "cap_hit"
 		e.logger.Info("output truncated due to byte cap",
 			"request_id", req.GetRequestId(),
 			"max_bytes", maxOutputBytes,
