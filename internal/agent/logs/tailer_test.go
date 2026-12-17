@@ -33,7 +33,7 @@ func writeLog(t *testing.T, path, data string, flags int) {
 }
 
 func TestFileTailerSnapshot(t *testing.T) {
-	long := strings.Repeat("x", 3*fileChunkSize)
+	long := strings.Repeat("x", 3*logChunkSize)
 	for _, tc := range []struct {
 		name, data string
 		lines      uint32
@@ -51,7 +51,7 @@ func TestFileTailerSnapshot(t *testing.T) {
 		{"boundary", "skip\n" + long + "\n", 1, 0, long + "\n", false},
 		{"cap", "skip\nabcde\n", 1, 3, "abc", true},
 		{"exact", "abc", 0, 3, "abc", false},
-		{"large capped", long, 0, fileChunkSize + 1, long[:fileChunkSize+1], true},
+		{"large capped", long, 0, logChunkSize + 1, long[:logChunkSize+1], true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := fileRequest(t, tc.data)
@@ -63,7 +63,7 @@ func TestFileTailerSnapshot(t *testing.T) {
 			}
 			var got strings.Builder
 			for i, c := range chunks {
-				if c.RequestId != req.RequestId || c.Seq != uint64(i) || len(c.Data) == 0 || len(c.Data) > fileChunkSize {
+				if c.RequestId != req.RequestId || c.Seq != uint64(i) || len(c.Data) == 0 || len(c.Data) > logChunkSize {
 					t.Fatalf("invalid chunk %d", i)
 				}
 				got.Write(c.Data)

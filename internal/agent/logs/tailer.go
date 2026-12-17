@@ -27,16 +27,6 @@ func NewFileTailer(logger *slog.Logger) *FileTailer {
 	}
 }
 
-// LogResult contains the result of log streaming.
-type LogResult struct {
-	RequestID   string
-	BytesSent   uint64
-	Truncated   bool
-	EndedReason string
-	StartUnixMs int64
-	EndUnixMs   int64
-}
-
 type fileCursor struct {
 	file        *os.File
 	end, offset int64
@@ -62,37 +52,14 @@ func openLogFile(path string) (*fileCursor, error) {
 	return &fileCursor{file: f, end: info.Size()}, nil
 }
 
-const fileChunkSize = 32 << 10
-
 // TailFile streams the selected bytes, then optionally follows the file by name.
 func (t *FileTailer) TailFile(ctx context.Context, req *agentv1.LogRequest, send func(*agentv1.LogChunk)) (*LogResult, error) {
-	result := &LogResult{RequestID: req.GetRequestId(), StartUnixMs: time.Now().UnixMilli()}
-	if seconds := req.GetMaxDurationS(); seconds > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
-		defer cancel()
-	}
-	err := t.stream(ctx, req, send, result)
-	result.EndUnixMs = time.Now().UnixMilli()
-	switch {
-	case errors.Is(err, context.Canceled):
-		result.EndedReason = "canceled"
-	case errors.Is(err, context.DeadlineExceeded):
-		result.EndedReason = "timeout"
-	case err != nil:
-		result.EndedReason = "error"
-		return result, err
-	case req.GetMaxBytes() > 0 && result.BytesSent == req.GetMaxBytes():
-		result.EndedReason = "cap_hit"
-	default:
-		result.EndedReason = "eof"
-	}
-	return result, nil
+	return runStream(ctx, req, send, t.stream)
 }
 
 // tailOffset counts delimiters backwards without retaining whole lines.
 func tailOffset(ctx context.Context, f *os.File, end int64, lines uint32) (int64, error) {
-	var buf [fileChunkSize]byte
+	var buf [logChunkSize]byte
 	for pos := end; pos > 0; {
 		if err := ctx.Err(); err != nil {
 			return 0, err
@@ -143,7 +110,7 @@ func (t *FileTailer) stream(ctx context.Context, req *agentv1.LogRequest, send f
 	var seq uint64
 	rate := aglimiter.NewRateLimiter(req.GetMaxRateBytesPerSec())
 	limit := req.GetMaxBytes()
-	chunkSize := uint64(fileChunkSize)
+	chunkSize := uint64(logChunkSize)
 	if r := req.GetMaxRateBytesPerSec(); r > 0 {
 		chunkSize = min(chunkSize, r)
 	}

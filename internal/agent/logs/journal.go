@@ -2,8 +2,11 @@ package logs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/coreos/go-systemd/v22/sdjournal"
@@ -11,318 +14,162 @@ import (
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
-var errSizeLimitExceeded = fmt.Errorf("size limit exceeded")
+type journalReader interface {
+	Close() error
+	AddMatch(string) error
+	SetDataThreshold(uint64) error
+	SeekHead() error
+	SeekTail() error
+	SeekRealtimeUsec(uint64) error
+	PreviousSkip(uint64) (uint64, error)
+	Next() (uint64, error)
+	Wait(time.Duration) int
+	GetRealtimeUsec() (uint64, error)
+	GetDataValueBytes(string) ([]byte, error)
+}
 
 // JournalTailer streams logs from journald.
 type JournalTailer struct {
 	logger *slog.Logger
+	open   func() (journalReader, error)
 }
 
-// NewJournalTailer creates a new journal tailer.
 func NewJournalTailer(logger *slog.Logger) *JournalTailer {
-	return &JournalTailer{
-		logger: logger,
-	}
+	return &JournalTailer{logger: logger, open: func() (journalReader, error) { return sdjournal.NewJournal() }}
 }
 
-// TailJournal streams logs from journald.
-func (j *JournalTailer) TailJournal(
-	ctx context.Context,
-	req *agentv1.LogRequest,
-	chunkSender func(*agentv1.LogChunk),
-) (*LogResult, error) {
-	startTime := time.Now()
-	unit := req.GetJournalUnit()
+// TailJournal streams messages matching a system unit.
+func (j *JournalTailer) TailJournal(ctx context.Context, req *agentv1.LogRequest, send func(*agentv1.LogChunk)) (*LogResult, error) {
+	return runStream(ctx, req, send, j.stream)
+}
 
-	j.logger.Info("starting journal tail",
-		"request_id", req.GetRequestId(),
-		"unit", unit,
-		"follow", req.GetFollow(),
-		"tail_lines", req.GetTailLines(),
-	)
-
-	// 1. Open journal
-	journal, err := sdjournal.NewJournal()
+// The read loop always calls Next first. Land one entry before the requested
+// range, or before the first entry if there is not enough history.
+func seekJournal(r journalReader, tail uint32, since uint64, follow bool) error {
+	if tail == 0 {
+		if since > 0 {
+			return r.SeekRealtimeUsec(since)
+		}
+		if !follow {
+			return r.SeekHead()
+		}
+	}
+	if err := r.SeekTail(); err != nil {
+		return err
+	}
+	skip := uint64(tail) + 1
+	n, err := r.PreviousSkip(skip)
 	if err != nil {
-		j.logger.Error("failed to open journal",
-			"request_id", req.GetRequestId(),
-			"err", err,
-		)
-		return &LogResult{
-			RequestID:   req.GetRequestId(),
-			EndedReason: "error",
-			StartUnixMs: startTime.UnixMilli(),
-			EndUnixMs:   time.Now().UnixMilli(),
-		}, fmt.Errorf("failed to open journal: %w", err)
+		return err
 	}
-	defer journal.Close()
-
-	// 2. Add match filter for the unit
-	// Try both system and user unit patterns
-	if err := journal.AddMatch("_SYSTEMD_UNIT=" + unit); err != nil {
-		j.logger.Error("failed to add unit match",
-			"request_id", req.GetRequestId(),
-			"unit", unit,
-			"err", err,
-		)
-		return &LogResult{
-			RequestID:   req.GetRequestId(),
-			EndedReason: "error",
-			StartUnixMs: startTime.UnixMilli(),
-			EndUnixMs:   time.Now().UnixMilli(),
-		}, fmt.Errorf("failed to add unit match: %w", err)
+	if n < skip {
+		return r.SeekHead()
 	}
+	return nil
+}
 
-	// 3. Position journal based on request parameters
-	if err := j.seekJournal(journal, req); err != nil {
-		j.logger.Error("failed to seek journal",
-			"request_id", req.GetRequestId(),
-			"err", err,
-		)
-		return &LogResult{
-			RequestID:   req.GetRequestId(),
-			EndedReason: "error",
-			StartUnixMs: startTime.UnixMilli(),
-			EndUnixMs:   time.Now().UnixMilli(),
-		}, fmt.Errorf("failed to seek journal: %w", err)
+func (j *JournalTailer) stream(ctx context.Context, req *agentv1.LogRequest, send func(*agentv1.LogChunk), result *LogResult) error {
+	unit := req.GetJournalUnit()
+	if !strings.Contains(unit, ".") {
+		unit += ".service"
+	}
+	j.logger.Debug("reading journal", "unit", unit, "request_id", result.RequestID)
+	r, err := j.open()
+	if err != nil {
+		return fmt.Errorf("open journal: %w", err)
+	}
+	defer r.Close()
+	if err := r.AddMatch("_SYSTEMD_UNIT=" + unit); err != nil {
+		return fmt.Errorf("match unit: %w", err)
+	}
+	// Include the field prefix so journald cannot silently truncate a message
+	// before the requested byte limit. Zero disables the library threshold.
+	limit := req.GetMaxBytes()
+	const prefixSize = uint64(len("MESSAGE="))
+	var threshold uint64
+	if limit > 0 && limit <= ^uint64(0)-prefixSize {
+		threshold = limit + prefixSize
+	}
+	if err := r.SetDataThreshold(threshold); err != nil {
+		return fmt.Errorf("set journal data threshold: %w", err)
+	}
+	since := uint64(max(req.GetSinceUnixMs(), 0)) * 1000
+	if err := seekJournal(r, req.GetTailLines(), since, req.GetFollow()); err != nil {
+		return fmt.Errorf("seek journal: %w", err)
 	}
 
-	// 4. Create limiters
-	sizeLimiter := aglimiter.NewSizeLimiter(req.GetMaxBytes())
-	timeoutWatcher := NewTimeoutWatcher(req.GetMaxDurationS())
-	rateLimiter := aglimiter.NewRateLimiter(req.GetMaxRateBytesPerSec())
-
-	// 5. Stream loop
 	var seq uint64
-	endedReason := "eof"
-	follow := req.GetFollow()
-
-	// Set up timeout for Wait() calls in follow mode
-	waitDuration := 100 * time.Millisecond
-
-loop:
+	rate := aglimiter.NewRateLimiter(req.GetMaxRateBytesPerSec())
+	chunkSize := uint64(logChunkSize)
+	if n := req.GetMaxRateBytesPerSec(); n > 0 {
+		chunkSize = min(chunkSize, n)
+	}
 	for {
-		// Check exit conditions
-		select {
-		case <-ctx.Done():
-			endedReason = "canceled"
-			break loop
-		default:
-		}
-
-		if sizeLimiter.Exceeded() {
-			endedReason = "cap_hit"
-			break loop
-		}
-
-		if timeoutWatcher.Exceeded() {
-			endedReason = "timeout"
-			break loop
-		}
-
-		// Try to advance to next entry
-		n, err := journal.Next()
-		if err != nil {
-			j.logger.Error("journal next failed",
-				"request_id", req.GetRequestId(),
-				"err", err,
-			)
-			endedReason = "error"
-			break loop
-		}
-
-		if n == 0 {
-			// No more entries
-			if !follow {
-				endedReason = "eof"
-				break loop
-			}
-
-			// Follow mode: wait for new entries
-			status := journal.Wait(waitDuration)
-			if status == sdjournal.SD_JOURNAL_APPEND || status == sdjournal.SD_JOURNAL_INVALIDATE {
-				// New entries available, continue loop
-				continue
-			}
-			// Timeout or other status, check conditions and continue
-			continue
-		}
-
-		// Read the journal entry
-		entry, err := journal.GetEntry()
-		if err != nil {
-			j.logger.Warn("failed to read entry",
-				"request_id", req.GetRequestId(),
-				"err", err,
-			)
-			continue
-		}
-
-		// Extract message from entry
-		message, ok := entry.Fields["MESSAGE"]
-		if !ok || message == "" {
-			// No message field, skip this entry
-			continue
-		}
-
-		// Add newline to message (journal entries don't include trailing newline)
-		messageData := message + "\n"
-
-		// Send the message as a chunk
-		if err := j.sendMessage(ctx, req, messageData, &seq, sizeLimiter, rateLimiter, chunkSender); err != nil {
-			if err == errSizeLimitExceeded {
-				endedReason = "cap_hit"
-				break loop
-			}
-			// Context cancelled
-			endedReason = "canceled"
-			break loop
-		}
-	}
-
-	// 6. Build result
-	result := &LogResult{
-		RequestID:   req.GetRequestId(),
-		BytesSent:   sizeLimiter.BytesSent(),
-		Truncated:   sizeLimiter.Truncated(),
-		EndedReason: endedReason,
-		StartUnixMs: startTime.UnixMilli(),
-		EndUnixMs:   time.Now().UnixMilli(),
-	}
-
-	j.logger.Info("journal tail completed",
-		"request_id", req.GetRequestId(),
-		"bytes_sent", result.BytesSent,
-		"ended_reason", result.EndedReason,
-		"truncated", result.Truncated,
-	)
-
-	return result, nil
-}
-
-// seekJournal positions the journal based on request parameters.
-func (j *JournalTailer) seekJournal(journal *sdjournal.Journal, req *agentv1.LogRequest) error {
-	// Priority: since_unix_ms > tail_lines > default (head)
-
-	if req.GetSinceUnixMs() > 0 {
-		// Seek to timestamp (convert milliseconds to microseconds)
-		sinceUsec := uint64(req.GetSinceUnixMs() * 1000)
-		if err := journal.SeekRealtimeUsec(sinceUsec); err != nil {
-			return fmt.Errorf("seek to timestamp failed: %w", err)
-		}
-		j.logger.Debug("seeked journal to timestamp",
-			"request_id", req.GetRequestId(),
-			"since_unix_ms", req.GetSinceUnixMs(),
-		)
-		return nil
-	}
-
-	if req.GetTailLines() > 0 {
-		// Seek to last N lines
-		return j.seekToTailLines(journal, req.GetTailLines(), req.GetRequestId())
-	}
-
-	// Default: start from beginning
-	if err := journal.SeekHead(); err != nil {
-		return fmt.Errorf("seek to head failed: %w", err)
-	}
-
-	return nil
-}
-
-// seekToTailLines positions journal to show the last N entries.
-func (j *JournalTailer) seekToTailLines(journal *sdjournal.Journal, n uint32, requestID string) error {
-	if n == 0 {
-		return journal.SeekHead()
-	}
-
-	// Go to end
-	if err := journal.SeekTail(); err != nil {
-		return fmt.Errorf("seek to tail failed: %w", err)
-	}
-
-	// Move backward n entries
-	count := uint32(0)
-	for count < n {
-		m, err := journal.Previous()
-		if err != nil {
-			return fmt.Errorf("previous failed: %w", err)
-		}
-		if m == 0 {
-			// Reached beginning of journal
-			j.logger.Debug("reached beginning of journal while seeking tail",
-				"request_id", requestID,
-				"requested", n,
-				"actual", count,
-			)
-			break
-		}
-		count++
-	}
-
-	// Position is now at the N-th entry from the end
-	// We need to move forward once so Next() will read the first entry we want
-	if count > 0 {
-		if _, err := journal.Next(); err != nil {
-			return fmt.Errorf("repositioning after tail seek failed: %w", err)
-		}
-	}
-
-	j.logger.Debug("seeked journal to tail",
-		"request_id", requestID,
-		"tail_lines", n,
-		"entries_back", count,
-	)
-
-	return nil
-}
-
-// sendMessage sends a journal message as a chunk, applying size limits.
-func (j *JournalTailer) sendMessage(
-	ctx context.Context,
-	req *agentv1.LogRequest,
-	message string,
-	seq *uint64,
-	sizeLimiter *aglimiter.SizeLimiter,
-	rateLimiter *aglimiter.RateLimiter,
-	chunkSender func(*agentv1.LogChunk),
-) error {
-	data := []byte(message)
-
-	// Check size limit
-	if sizeLimiter.Exceeded() {
-		return errSizeLimitExceeded
-	}
-
-	// Apply size limit (may truncate)
-	actualSize, _ := sizeLimiter.Consume(len(data))
-	if actualSize < len(data) {
-		data = data[:actualSize]
-	}
-
-	if len(data) == 0 {
-		return errSizeLimitExceeded
-	}
-
-	if rateLimiter != nil {
-		if err := rateLimiter.Wait(ctx, len(data)); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
+		n, err := r.Next()
+		if err != nil {
+			return fmt.Errorf("advance journal: %w", err)
+		}
+		if n == 0 {
+			if !req.GetFollow() {
+				return nil
+			}
+			wait := 100 * time.Millisecond
+			if deadline, ok := ctx.Deadline(); ok {
+				wait = min(wait, time.Until(deadline))
+				if wait <= 0 {
+					return context.DeadlineExceeded
+				}
+			}
+			if status := r.Wait(wait); status < 0 {
+				return fmt.Errorf("wait for journal: %w", syscall.Errno(-status))
+			}
+			continue
+		}
+		if since > 0 {
+			ts, err := r.GetRealtimeUsec()
+			if err != nil {
+				return fmt.Errorf("read journal timestamp: %w", err)
+			}
+			if ts < since {
+				continue
+			}
+		}
+		data, err := r.GetDataValueBytes("MESSAGE")
+		if errors.Is(err, syscall.ENOENT) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read journal message: %w", err)
+		}
+		data = append(data, '\n')
+		for len(data) > 0 {
+			size := min(uint64(len(data)), chunkSize)
+			if limit > 0 {
+				size = min(size, limit-result.BytesSent)
+			}
+			if err := rate.Wait(ctx, int(size)); err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+				return context.DeadlineExceeded
+			}
+			send(&agentv1.LogChunk{RequestId: result.RequestID, Seq: seq, Data: data[:size:size]})
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			result.BytesSent += size
+			seq++
+			data = data[size:]
+			if limit > 0 && result.BytesSent == limit {
+				result.Truncated = len(data) > 0
+				return nil
+			}
+		}
 	}
-
-	// Send chunk
-	chunk := &agentv1.LogChunk{
-		RequestId: req.GetRequestId(),
-		Data:      data,
-		Seq:       *seq,
-	}
-	chunkSender(chunk)
-	*seq++
-
-	// Check if we hit the limit after sending
-	if sizeLimiter.Exceeded() {
-		return errSizeLimitExceeded
-	}
-
-	return nil
 }

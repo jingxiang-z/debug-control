@@ -50,20 +50,22 @@ func (h *Operations) HandleLogRequest(ctx context.Context, req *agentv1.LogReque
 func (h *Operations) streamLogs(ctx context.Context, req *agentv1.LogRequest) *agentv1.LinkMsg {
 	requestID := req.GetRequestId()
 
-	// Use the same deadline for a blocked send as for reading the file.
-	if req.GetFilePath() != "" && req.GetMaxDurationS() > 0 {
+	// Use the same deadline for a blocked send as for reading logs.
+	if req.GetMaxDurationS() > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(req.GetMaxDurationS())*time.Second)
 		defer cancel()
 	}
 
-	// Create chunk sender that wraps chunks in LinkMsg
+	// A send can race the deadline. Count only chunks accepted by the channel.
+	var delivered uint64
 	chunkSender := func(chunk *agentv1.LogChunk) {
 		msg := &agentv1.LinkMsg{
 			Kind: &agentv1.LinkMsg_LogChunk{LogChunk: chunk},
 		}
 		select {
 		case h.sendCh <- msg:
+			delivered += uint64(len(chunk.Data))
 		case <-ctx.Done():
 			h.logger.Warn("context cancelled while sending chunk", "request_id", requestID)
 		}
@@ -88,7 +90,7 @@ func (h *Operations) streamLogs(ctx context.Context, req *agentv1.LogRequest) *a
 		outcome.EndedReason = "error"
 	}
 	if result != nil {
-		outcome.BytesSent = result.BytesSent
+		outcome.BytesSent = delivered
 		outcome.Truncated = result.Truncated
 		outcome.EndedReason = result.EndedReason
 		outcome.StartUnixMs = result.StartUnixMs

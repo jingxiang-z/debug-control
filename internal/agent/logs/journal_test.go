@@ -204,46 +204,6 @@ func TestJournalTailer_Timeout(t *testing.T) {
 	}
 }
 
-// TestJournalTailer_TailLines tests reading last N lines
-func TestJournalTailer_TailLines(t *testing.T) {
-	checkJournaldAvailable(t)
-
-	if testing.Short() {
-		t.Skip("skipping journal integration test in short mode")
-	}
-
-	tailer := NewJournalTailer(slog.Default())
-
-	req := &agentv1.LogRequest{
-		RequestId: "test-req-1",
-		TailLines: 10,
-		MaxBytes:  1024 * 1024,
-	}
-	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
-
-	var chunks []*agentv1.LogChunk
-	chunkSender := func(chunk *agentv1.LogChunk) {
-		chunks = append(chunks, chunk)
-	}
-
-	result, err := tailer.TailJournal(context.Background(), req, chunkSender)
-
-	if err != nil {
-		t.Fatalf("TailJournal failed: %v", err)
-	}
-
-	if result.EndedReason != "eof" {
-		t.Errorf("expected ended_reason=eof, got %s", result.EndedReason)
-	}
-
-	// Should get at most 10 entries (might be less if journal has fewer entries)
-	if len(chunks) > 10 {
-		t.Errorf("expected at most 10 chunks, got %d", len(chunks))
-	}
-
-	t.Logf("Read %d entries with tail_lines=10", len(chunks))
-}
-
 // TestJournalTailer_SinceTimestamp tests reading logs since a timestamp
 func TestJournalTailer_SinceTimestamp(t *testing.T) {
 	checkJournaldAvailable(t)
@@ -404,10 +364,33 @@ func TestJournalTailer_FollowMode(t *testing.T) {
 		t.Fatalf("TailJournal failed: %v", err)
 	}
 
-	// Should be canceled by context timeout
-	if result.EndedReason != "canceled" {
-		t.Errorf("expected ended_reason=canceled, got %s", result.EndedReason)
+	if result.EndedReason != "timeout" {
+		t.Errorf("expected ended_reason=timeout, got %s", result.EndedReason)
 	}
 
-	t.Logf("Follow mode read %d entries before cancellation", len(chunks))
+	t.Logf("Follow mode read %d chunks before timeout", len(chunks))
+}
+
+func TestJournalTailerLastEntry(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires host journal")
+	}
+	checkJournaldAvailable(t)
+	j := NewJournalTailer(slog.Default())
+	req := &agentv1.LogRequest{Source: &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald"}, MaxBytes: 1024}
+	history, err := j.TailJournal(t.Context(), req, func(*agentv1.LogChunk) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if history.BytesSent == 0 {
+		t.Skip("no journald messages on host")
+	}
+	req.TailLines = 1
+	last, err := j.TailJournal(t.Context(), req, func(*agentv1.LogChunk) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last.BytesSent == 0 {
+		t.Fatal("tail 1 skipped the last journal entry")
+	}
 }

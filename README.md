@@ -64,7 +64,9 @@ srectl logs "$MACHINE_ID" --unit kubelet --tail 100 -f
 srectl cancel "$OPERATION_ID"
 ```
 
-For files, `--tail N` starts at the last N lines. Without a positive tail count, a snapshot starts at the beginning and `--follow` starts at the current end. Follow mode restarts at the beginning after detected truncation or rotation. Use `--since` only with `--unit`.
+For files, `--tail N` starts at the last N lines. Without a positive tail count, a snapshot starts at the beginning and `--follow` starts at the current end. Follow mode restarts at the beginning after detected truncation or rotation.
+
+For journal logs, `--unit kubelet` selects `kubelet.service`. Use `--since` with a duration or RFC 3339 timestamp to select entries at or after that time. With both `--tail N` and `--since`, only entries in the last N that meet the time filter are returned. Without either filter, `--follow` starts with new entries.
 
 The CLI prints the operation ID to stderr, routes command output to the corresponding local streams and preserves command exit codes. Ctrl-C attempts cancellation even while waiting for the first event. If the server has yet to confirm dispatch of a caller-supplied ID after one second, the CLI warns and exits to avoid canceling an unrelated operation. On cancellation or agent session loss, the agent immediately sends `SIGKILL` to the command process group. Commands have no grace period to flush writes or clean up temporary files.
 

@@ -420,3 +420,24 @@ func TestFileLogBlockedSendTimeout(t *testing.T) {
 		}
 	})
 }
+
+type blockedJournal struct{}
+
+func (blockedJournal) TailJournal(ctx context.Context, req *agentv1.LogRequest, send func(*agentv1.LogChunk)) (*logs.LogResult, error) {
+	send(&agentv1.LogChunk{Data: []byte("first")})
+	send(&agentv1.LogChunk{Data: []byte("second")})
+	return &logs.LogResult{EndedReason: "timeout", BytesSent: 11}, nil
+}
+
+func TestJournalBlockedSendTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := New(make(chan *agentv1.LinkMsg, 1), slog.Default(), nil)
+		h.journalTailer = blockedJournal{}
+		start := time.Now()
+		req := &agentv1.LogRequest{RequestId: "blocked", MaxDurationS: 1, Source: &agentv1.LogRequest_JournalUnit{JournalUnit: "demo"}}
+		got := h.streamLogs(t.Context(), req).GetLogResult()
+		if got.EndedReason != "timeout" || got.BytesSent != 5 || time.Since(start) != time.Second {
+			t.Fatalf("unexpected result %v", got)
+		}
+	})
+}
