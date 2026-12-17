@@ -57,7 +57,7 @@ func TestFileTailerSnapshot(t *testing.T) {
 			req := fileRequest(t, tc.data)
 			req.TailLines, req.MaxBytes = tc.lines, tc.limit
 			var chunks []*agentv1.LogChunk
-			res, err := NewFileTailer(slog.Default()).TailFile(t.Context(), req, func(c *agentv1.LogChunk) { chunks = append(chunks, c) })
+			res, err := NewTailer(slog.Default()).Tail(t.Context(), req, collectChunks(&chunks))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -87,10 +87,10 @@ func TestFileTailerFollow(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var got strings.Builder
-		var result *LogResult
+		var result *agentv1.LogResult
 		go func() {
 			var err error
-			result, err = NewFileTailer(slog.Default()).TailFile(ctx, req, func(c *agentv1.LogChunk) { got.Write(c.Data) })
+			result, err = NewTailer(slog.Default()).Tail(ctx, req, func(_ context.Context, c *agentv1.LogChunk) error { _, err := got.Write(c.Data); return err })
 			if err != nil {
 				t.Error(err)
 			}
@@ -133,10 +133,10 @@ func TestFileTailerFollowFromEnd(t *testing.T) {
 		req := fileRequest(t, "old")
 		req.Follow, req.MaxBytes, req.MaxDurationS = true, 4, 2
 		var got strings.Builder
-		var res *LogResult
+		var res *agentv1.LogResult
 		var err error
 		go func() {
-			res, err = NewFileTailer(slog.Default()).TailFile(t.Context(), req, func(c *agentv1.LogChunk) { got.Write(c.Data) })
+			res, err = NewTailer(slog.Default()).Tail(t.Context(), req, func(_ context.Context, c *agentv1.LogChunk) error { _, err := got.Write(c.Data); return err })
 		}()
 		synctest.Wait()
 		writeLog(t, req.GetFilePath(), "fresh", os.O_APPEND)
@@ -154,7 +154,7 @@ func TestFileTailerTimeout(t *testing.T) {
 		req.MaxDurationS, req.MaxRateBytesPerSec = 1, 1
 		for _, follow := range []bool{true, false} {
 			req.Follow = follow
-			res, err := NewFileTailer(slog.Default()).TailFile(t.Context(), req, func(*agentv1.LogChunk) {})
+			res, err := NewTailer(slog.Default()).Tail(t.Context(), req, discardChunk)
 			if err != nil || res.EndedReason != "timeout" || res.BytesSent > 1 {
 				t.Fatalf("result %+v, err %v", res, err)
 			}
@@ -169,7 +169,7 @@ func TestFileTailerErrors(t *testing.T) {
 		if since == 0 {
 			req.Source = &agentv1.LogRequest_FilePath{FilePath: req.GetFilePath() + ".missing"}
 		}
-		res, err := NewFileTailer(slog.Default()).TailFile(t.Context(), req, func(*agentv1.LogChunk) { t.Error("unexpected data") })
+		res, err := NewTailer(slog.Default()).Tail(t.Context(), req, func(context.Context, *agentv1.LogChunk) error { t.Error("unexpected data"); return nil })
 		if err == nil || res.EndedReason != "error" {
 			t.Fatalf("result %+v, err %v", res, err)
 		}

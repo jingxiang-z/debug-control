@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/coreos/go-systemd/v22/sdjournal"
-	aglimiter "github.com/jingxiang-z/sreplane/internal/agent/limiter"
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
@@ -28,20 +26,7 @@ type journalReader interface {
 	GetDataValueBytes(string) ([]byte, error)
 }
 
-// JournalTailer streams logs from journald.
-type JournalTailer struct {
-	logger *slog.Logger
-	open   func() (journalReader, error)
-}
-
-func NewJournalTailer(logger *slog.Logger) *JournalTailer {
-	return &JournalTailer{logger: logger, open: func() (journalReader, error) { return sdjournal.NewJournal() }}
-}
-
-// TailJournal streams messages matching a system unit.
-func (j *JournalTailer) TailJournal(ctx context.Context, req *agentv1.LogRequest, send func(*agentv1.LogChunk)) (*LogResult, error) {
-	return runStream(ctx, req, send, j.stream)
-}
+func openJournal() (journalReader, error) { return sdjournal.NewJournal() }
 
 // The read loop always calls Next first. Land one entry before the requested
 // range, or before the first entry if there is not enough history.
@@ -68,13 +53,13 @@ func seekJournal(r journalReader, tail uint32, since uint64, follow bool) error 
 	return nil
 }
 
-func (j *JournalTailer) stream(ctx context.Context, req *agentv1.LogRequest, send func(*agentv1.LogChunk), result *LogResult) error {
+func (t *Tailer) streamJournal(ctx context.Context, req *agentv1.LogRequest, out *stream) error {
 	unit := req.GetJournalUnit()
 	if !strings.Contains(unit, ".") {
 		unit += ".service"
 	}
-	j.logger.Debug("reading journal", "unit", unit, "request_id", result.RequestID)
-	r, err := j.open()
+	t.logger.Debug("reading journal", "unit", unit, "request_id", req.GetRequestId())
+	r, err := t.openJournal()
 	if err != nil {
 		return fmt.Errorf("open journal: %w", err)
 	}
@@ -98,12 +83,6 @@ func (j *JournalTailer) stream(ctx context.Context, req *agentv1.LogRequest, sen
 		return fmt.Errorf("seek journal: %w", err)
 	}
 
-	var seq uint64
-	rate := aglimiter.NewRateLimiter(req.GetMaxRateBytesPerSec())
-	chunkSize := uint64(logChunkSize)
-	if n := req.GetMaxRateBytesPerSec(); n > 0 {
-		chunkSize = min(chunkSize, n)
-	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -144,32 +123,8 @@ func (j *JournalTailer) stream(ctx context.Context, req *agentv1.LogRequest, sen
 		if err != nil {
 			return fmt.Errorf("read journal message: %w", err)
 		}
-		data = append(data, '\n')
-		for len(data) > 0 {
-			size := min(uint64(len(data)), chunkSize)
-			if limit > 0 {
-				size = min(size, limit-result.BytesSent)
-			}
-			if err := rate.Wait(ctx, int(size)); err != nil {
-				return err
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
-				return context.DeadlineExceeded
-			}
-			send(&agentv1.LogChunk{RequestId: result.RequestID, Seq: seq, Data: data[:size:size]})
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			result.BytesSent += size
-			seq++
-			data = data[size:]
-			if limit > 0 && result.BytesSent == limit {
-				result.Truncated = len(data) > 0
-				return nil
-			}
+		if err := out.write(ctx, append(data, '\n'), false); err != nil {
+			return err
 		}
 	}
 }

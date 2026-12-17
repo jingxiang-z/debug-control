@@ -33,7 +33,7 @@ Explicit cancellation, agent session loss and timeout immediately send `SIGKILL`
 
 ## Logs
 
-Select one regular file or journal unit. Open file sources in nonblocking mode and reject special files, including named pipes. Reject `since` for files. Share chunk sequencing, byte accounting and rate limiting across both readers. Stop on cancellation, session loss or a limit. Include the reason, byte count, truncation flag and timing in `LogResult`.
+Select one regular file or journal unit. Open file sources in nonblocking mode and reject special files, including named pipes. Reject `since` for files. Use one stream per request for either source. Apply the same deadline to reads, rate limiting and blocked sends. Advance the sequence number and byte count only after the agent send queue accepts a chunk. Stop on cancellation, session loss or a limit. Include the reason, byte count, truncation flag and timing in `LogResult`.
 
 For journal logs, match `_SYSTEMD_UNIT` and append `.service` to names without a dot. A snapshot starts at the beginning and follow starts at the current end unless a starting filter is supplied. A positive `tail` selects the last N entries. Apply `since` as an inclusive lower bound to both the selected history and new entries. Emit each message with a newline and split large messages into chunks of at most 32 KiB.
 

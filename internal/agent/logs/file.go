@@ -11,21 +11,8 @@ import (
 	"syscall"
 	"time"
 
-	aglimiter "github.com/jingxiang-z/sreplane/internal/agent/limiter"
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
-
-// FileTailer streams log data from files.
-type FileTailer struct {
-	logger *slog.Logger
-}
-
-// NewFileTailer creates a new file tailer.
-func NewFileTailer(logger *slog.Logger) *FileTailer {
-	return &FileTailer{
-		logger: logger,
-	}
-}
 
 type fileCursor struct {
 	file        *os.File
@@ -50,11 +37,6 @@ func openLogFile(path string) (*fileCursor, error) {
 		return nil, fmt.Errorf("log source must be a regular file")
 	}
 	return &fileCursor{file: f, end: info.Size()}, nil
-}
-
-// TailFile streams the selected bytes, then optionally follows the file by name.
-func (t *FileTailer) TailFile(ctx context.Context, req *agentv1.LogRequest, send func(*agentv1.LogChunk)) (*LogResult, error) {
-	return runStream(ctx, req, send, t.stream)
 }
 
 // tailOffset counts delimiters backwards without retaining whole lines.
@@ -84,7 +66,7 @@ func tailOffset(ctx context.Context, f *os.File, end int64, lines uint32) (int64
 	return 0, nil
 }
 
-func (t *FileTailer) stream(ctx context.Context, req *agentv1.LogRequest, send func(*agentv1.LogChunk), result *LogResult) error {
+func (t *Tailer) streamFile(ctx context.Context, req *agentv1.LogRequest, out *stream) error {
 	if req.GetSinceUnixMs() != 0 {
 		return errors.New("since requires a journal unit")
 	}
@@ -107,21 +89,11 @@ func (t *FileTailer) stream(ctx context.Context, req *agentv1.LogRequest, send f
 		}
 	}
 
-	var seq uint64
-	rate := aglimiter.NewRateLimiter(req.GetMaxRateBytesPerSec())
-	limit := req.GetMaxBytes()
-	chunkSize := uint64(logChunkSize)
-	if r := req.GetMaxRateBytesPerSec(); r > 0 {
-		chunkSize = min(chunkSize, r)
-	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		size := min(chunkSize, uint64(cursor.end-cursor.offset))
-		if limit > 0 {
-			size = min(size, limit-result.BytesSent)
-		}
+		size := out.nextSize(uint64(cursor.end - cursor.offset))
 		data := make([]byte, size)
 		n, err := cursor.file.ReadAt(data, cursor.offset)
 		if err != nil && !errors.Is(err, io.EOF) {
@@ -136,27 +108,13 @@ func (t *FileTailer) stream(ctx context.Context, req *agentv1.LogRequest, send f
 			}
 			continue
 		}
-		if err := rate.Wait(ctx, n); err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
-			return context.DeadlineExceeded
-		}
-		send(&agentv1.LogChunk{RequestId: result.RequestID, Seq: seq, Data: data[:n]})
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		seq++
 		cursor.offset += int64(n)
-		result.BytesSent += uint64(n)
-		if limit > 0 && result.BytesSent == limit {
-			result.Truncated = cursor.offset < cursor.end
-			return nil
+		if req.GetFollow() {
+			cursor.last = append(cursor.last[:0], data[max(0, n-sampleSize):n]...)
 		}
-		cursor.last = data[max(0, n-sampleSize):n]
+		if err := out.write(ctx, data[:n], cursor.offset < cursor.end); err != nil {
+			return err
+		}
 	}
 }
 

@@ -2,18 +2,13 @@ package handlers
 
 import (
 	"context"
-	"time"
 
 	"github.com/jingxiang-z/sreplane/internal/agent/logs"
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
-type fileTailer interface {
-	TailFile(ctx context.Context, req *agentv1.LogRequest, chunkSender func(*agentv1.LogChunk)) (*logs.LogResult, error)
-}
-
-type journalTailer interface {
-	TailJournal(ctx context.Context, req *agentv1.LogRequest, chunkSender func(*agentv1.LogChunk)) (*logs.LogResult, error)
+type logTailer interface {
+	Tail(context.Context, *agentv1.LogRequest, logs.ChunkSender) (*agentv1.LogResult, error)
 }
 
 // HandleLogRequest processes a log streaming request.
@@ -50,52 +45,18 @@ func (h *Operations) HandleLogRequest(ctx context.Context, req *agentv1.LogReque
 func (h *Operations) streamLogs(ctx context.Context, req *agentv1.LogRequest) *agentv1.LinkMsg {
 	requestID := req.GetRequestId()
 
-	// Use the same deadline for a blocked send as for reading logs.
-	if req.GetMaxDurationS() > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(req.GetMaxDurationS())*time.Second)
-		defer cancel()
-	}
-
-	// A send can race the deadline. Count only chunks accepted by the channel.
-	var delivered uint64
-	chunkSender := func(chunk *agentv1.LogChunk) {
-		msg := &agentv1.LinkMsg{
-			Kind: &agentv1.LinkMsg_LogChunk{LogChunk: chunk},
-		}
+	chunkSender := func(ctx context.Context, chunk *agentv1.LogChunk) error {
 		select {
-		case h.sendCh <- msg:
-			delivered += uint64(len(chunk.Data))
+		case h.sendCh <- &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_LogChunk{LogChunk: chunk}}:
+			return nil
 		case <-ctx.Done():
-			h.logger.Warn("context cancelled while sending chunk", "request_id", requestID)
+			return ctx.Err()
 		}
 	}
 
-	// Route to appropriate tailer
-	var result *logs.LogResult
-	var err error
-
-	if req.GetFilePath() != "" {
-		result, err = h.fileTailer.TailFile(ctx, req, chunkSender)
-	} else {
-		result, err = h.journalTailer.TailJournal(ctx, req, chunkSender)
-	}
-
-	outcome := &agentv1.LogResult{
-		RequestId: requestID, AuditId: req.AuditId,
-	}
-
+	outcome, err := h.logTailer.Tail(ctx, req, chunkSender)
 	if err != nil {
 		h.logger.Error("log streaming failed", "request_id", requestID, "err", err)
-		outcome.EndedReason = "error"
 	}
-	if result != nil {
-		outcome.BytesSent = delivered
-		outcome.Truncated = result.Truncated
-		outcome.EndedReason = result.EndedReason
-		outcome.StartUnixMs = result.StartUnixMs
-		outcome.EndUnixMs = result.EndUnixMs
-	}
-
 	return &agentv1.LinkMsg{Kind: &agentv1.LinkMsg_LogResult{LogResult: outcome}}
 }

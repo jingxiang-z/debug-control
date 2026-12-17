@@ -14,26 +14,24 @@ import (
 
 // Operations owns all work admitted on one agent session.
 type Operations struct {
-	executor      *executor.Executor
-	fileTailer    fileTailer
-	journalTailer journalTailer
-	sendCh        chan<- *agentv1.LinkMsg
-	logger        *slog.Logger
-	queue         *audit.Queue
-	mu            sync.Mutex
-	active        map[string]context.CancelFunc
-	wg            sync.WaitGroup
+	executor  *executor.Executor
+	logTailer logTailer
+	sendCh    chan<- *agentv1.LinkMsg
+	logger    *slog.Logger
+	queue     *audit.Queue
+	mu        sync.Mutex
+	active    map[string]context.CancelFunc
+	wg        sync.WaitGroup
 }
 
 func New(ch chan<- *agentv1.LinkMsg, logger *slog.Logger, q *audit.Queue) *Operations {
 	return &Operations{
-		executor:      executor.New(logger),
-		fileTailer:    logs.NewFileTailer(logger),
-		journalTailer: logs.NewJournalTailer(logger),
-		sendCh:        ch,
-		logger:        logger,
-		queue:         q,
-		active:        make(map[string]context.CancelFunc),
+		executor:  executor.New(logger),
+		logTailer: logs.NewTailer(logger),
+		sendCh:    ch,
+		logger:    logger,
+		queue:     q,
+		active:    make(map[string]context.CancelFunc),
 	}
 }
 

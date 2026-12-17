@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"testing"
@@ -47,18 +48,19 @@ func (r *memoryJournal) GetDataValueBytes(string) ([]byte, error) {
 	return []byte(r.entries[r.pos]), nil
 }
 
-func readJournal(t *testing.T, r *memoryJournal, req *agentv1.LogRequest) (string, *LogResult) {
+func readJournal(t *testing.T, r *memoryJournal, req *agentv1.LogRequest) (string, *agentv1.LogResult) {
 	t.Helper()
-	j := NewJournalTailer(slog.Default())
-	j.open = func() (journalReader, error) { return r, nil }
+	j := NewTailer(slog.Default())
+	j.openJournal = func() (journalReader, error) { return r, nil }
 	var got strings.Builder
 	var seq uint64
-	res, err := j.TailJournal(t.Context(), req, func(c *agentv1.LogChunk) {
+	res, err := j.Tail(t.Context(), req, func(_ context.Context, c *agentv1.LogChunk) error {
 		if c.Seq != seq || c.RequestId != req.RequestId || len(c.Data) > logChunkSize {
 			t.Errorf("invalid chunk %d", seq)
 		}
 		seq++
-		got.Write(c.Data)
+		_, err := got.Write(c.Data)
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)

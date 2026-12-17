@@ -30,7 +30,7 @@ func TestJournalTailer_BasicRead(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer := NewJournalTailer(slog.Default())
+	tailer := NewTailer(slog.Default())
 
 	// Use a common system unit that should have entries
 	req := &agentv1.LogRequest{
@@ -41,14 +41,10 @@ func TestJournalTailer_BasicRead(t *testing.T) {
 	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*agentv1.LogChunk
-	chunkSender := func(chunk *agentv1.LogChunk) {
-		chunks = append(chunks, chunk)
-	}
-
-	result, err := tailer.TailJournal(context.Background(), req, chunkSender)
+	result, err := tailer.Tail(context.Background(), req, collectChunks(&chunks))
 
 	if err != nil {
-		t.Fatalf("TailJournal failed: %v", err)
+		t.Fatalf("Tail failed: %v", err)
 	}
 
 	if result.EndedReason != "eof" {
@@ -81,7 +77,7 @@ func TestJournalTailer_SizeLimit(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer := NewJournalTailer(slog.Default())
+	tailer := NewTailer(slog.Default())
 
 	// First, check if there's enough data in the journal to test size limiting
 	// Read without limit to see how much data is available
@@ -91,7 +87,7 @@ func TestJournalTailer_SizeLimit(t *testing.T) {
 	}
 	preCheckReq.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
-	preCheckResult, err := tailer.TailJournal(context.Background(), preCheckReq, func(chunk *agentv1.LogChunk) {})
+	preCheckResult, err := tailer.Tail(context.Background(), preCheckReq, discardChunk)
 	if err != nil {
 		t.Fatalf("Pre-check failed: %v", err)
 	}
@@ -109,14 +105,10 @@ func TestJournalTailer_SizeLimit(t *testing.T) {
 	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*agentv1.LogChunk
-	chunkSender := func(chunk *agentv1.LogChunk) {
-		chunks = append(chunks, chunk)
-	}
-
-	result, err := tailer.TailJournal(context.Background(), req, chunkSender)
+	result, err := tailer.Tail(context.Background(), req, collectChunks(&chunks))
 
 	if err != nil {
-		t.Fatalf("TailJournal failed: %v", err)
+		t.Fatalf("Tail failed: %v", err)
 	}
 
 	if result.BytesSent > 100 {
@@ -140,7 +132,7 @@ func TestJournalTailer_ContextCancellation(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer := NewJournalTailer(slog.Default())
+	tailer := NewTailer(slog.Default())
 
 	// Create context that's already cancelled
 	ctx, cancel := context.WithCancel(context.Background())
@@ -153,12 +145,10 @@ func TestJournalTailer_ContextCancellation(t *testing.T) {
 	}
 	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
-	chunkSender := func(chunk *agentv1.LogChunk) {}
-
-	result, err := tailer.TailJournal(ctx, req, chunkSender)
+	result, err := tailer.Tail(ctx, req, discardChunk)
 
 	if err != nil {
-		t.Fatalf("TailJournal failed: %v", err)
+		t.Fatalf("Tail failed: %v", err)
 	}
 
 	if result.EndedReason != "canceled" {
@@ -174,7 +164,7 @@ func TestJournalTailer_Timeout(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer := NewJournalTailer(slog.Default())
+	tailer := NewTailer(slog.Default())
 
 	req := &agentv1.LogRequest{
 		RequestId:    "test-req-1",
@@ -184,14 +174,12 @@ func TestJournalTailer_Timeout(t *testing.T) {
 	}
 	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
-	chunkSender := func(chunk *agentv1.LogChunk) {}
-
 	start := time.Now()
-	result, err := tailer.TailJournal(context.Background(), req, chunkSender)
+	result, err := tailer.Tail(context.Background(), req, discardChunk)
 	elapsed := time.Since(start)
 
 	if err != nil {
-		t.Fatalf("TailJournal failed: %v", err)
+		t.Fatalf("Tail failed: %v", err)
 	}
 
 	if result.EndedReason != "timeout" {
@@ -212,7 +200,7 @@ func TestJournalTailer_SinceTimestamp(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer := NewJournalTailer(slog.Default())
+	tailer := NewTailer(slog.Default())
 
 	// Get timestamp from 1 minute ago
 	since := time.Now().Add(-1 * time.Minute).UnixMilli()
@@ -225,14 +213,10 @@ func TestJournalTailer_SinceTimestamp(t *testing.T) {
 	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*agentv1.LogChunk
-	chunkSender := func(chunk *agentv1.LogChunk) {
-		chunks = append(chunks, chunk)
-	}
-
-	result, err := tailer.TailJournal(context.Background(), req, chunkSender)
+	result, err := tailer.Tail(context.Background(), req, collectChunks(&chunks))
 
 	if err != nil {
-		t.Fatalf("TailJournal failed: %v", err)
+		t.Fatalf("Tail failed: %v", err)
 	}
 
 	if result.EndedReason != "eof" {
@@ -250,7 +234,7 @@ func TestJournalTailer_EmptyUnit(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer := NewJournalTailer(slog.Default())
+	tailer := NewTailer(slog.Default())
 
 	// Use a unit name that's unlikely to exist
 	req := &agentv1.LogRequest{
@@ -260,14 +244,10 @@ func TestJournalTailer_EmptyUnit(t *testing.T) {
 	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "nonexistent-test-unit-12345.service"}
 
 	var chunks []*agentv1.LogChunk
-	chunkSender := func(chunk *agentv1.LogChunk) {
-		chunks = append(chunks, chunk)
-	}
-
-	result, err := tailer.TailJournal(context.Background(), req, chunkSender)
+	result, err := tailer.Tail(context.Background(), req, collectChunks(&chunks))
 
 	if err != nil {
-		t.Fatalf("TailJournal failed: %v", err)
+		t.Fatalf("Tail failed: %v", err)
 	}
 
 	if result.EndedReason != "eof" {
@@ -291,7 +271,7 @@ func TestJournalTailer_SequenceNumbers(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer := NewJournalTailer(slog.Default())
+	tailer := NewTailer(slog.Default())
 
 	req := &agentv1.LogRequest{
 		RequestId: "test-req-1",
@@ -301,14 +281,10 @@ func TestJournalTailer_SequenceNumbers(t *testing.T) {
 	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*agentv1.LogChunk
-	chunkSender := func(chunk *agentv1.LogChunk) {
-		chunks = append(chunks, chunk)
-	}
-
-	result, err := tailer.TailJournal(context.Background(), req, chunkSender)
+	result, err := tailer.Tail(context.Background(), req, collectChunks(&chunks))
 
 	if err != nil {
-		t.Fatalf("TailJournal failed: %v", err)
+		t.Fatalf("Tail failed: %v", err)
 	}
 
 	// Verify sequence numbers start at 0 and increment by 1
@@ -339,7 +315,7 @@ func TestJournalTailer_FollowMode(t *testing.T) {
 		t.Skip("skipping journal integration test in short mode")
 	}
 
-	tailer := NewJournalTailer(slog.Default())
+	tailer := NewTailer(slog.Default())
 
 	// Use a short timeout to test follow mode without hanging
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
@@ -354,14 +330,10 @@ func TestJournalTailer_FollowMode(t *testing.T) {
 	req.Source = &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald.service"}
 
 	var chunks []*agentv1.LogChunk
-	chunkSender := func(chunk *agentv1.LogChunk) {
-		chunks = append(chunks, chunk)
-	}
-
-	result, err := tailer.TailJournal(ctx, req, chunkSender)
+	result, err := tailer.Tail(ctx, req, collectChunks(&chunks))
 
 	if err != nil {
-		t.Fatalf("TailJournal failed: %v", err)
+		t.Fatalf("Tail failed: %v", err)
 	}
 
 	if result.EndedReason != "timeout" {
@@ -376,9 +348,9 @@ func TestJournalTailerLastEntry(t *testing.T) {
 		t.Skip("requires host journal")
 	}
 	checkJournaldAvailable(t)
-	j := NewJournalTailer(slog.Default())
+	j := NewTailer(slog.Default())
 	req := &agentv1.LogRequest{Source: &agentv1.LogRequest_JournalUnit{JournalUnit: "systemd-journald"}, MaxBytes: 1024}
-	history, err := j.TailJournal(t.Context(), req, func(*agentv1.LogChunk) {})
+	history, err := j.Tail(t.Context(), req, discardChunk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +358,7 @@ func TestJournalTailerLastEntry(t *testing.T) {
 		t.Skip("no journald messages on host")
 	}
 	req.TailLines = 1
-	last, err := j.TailJournal(t.Context(), req, func(*agentv1.LogChunk) {})
+	last, err := j.Tail(t.Context(), req, discardChunk)
 	if err != nil {
 		t.Fatal(err)
 	}

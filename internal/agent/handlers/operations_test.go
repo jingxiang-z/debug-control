@@ -12,7 +12,7 @@ import (
 
 func TestSharedOperationIDs(t *testing.T) {
 	h, ch := setupLogHandlerTest(t)
-	h.fileTailer = newStubFileTailer()
+	h.logTailer = newStubLogTailer()
 	ctx := t.Context()
 	if err := h.HandleLogRequest(ctx, &agentv1.LogRequest{RequestId: "id", Source: &agentv1.LogRequest_FilePath{FilePath: "test"}}); err != nil {
 		t.Fatal(err)
@@ -59,8 +59,8 @@ func TestSessionLossWithFullSendQueue(t *testing.T) {
 	}
 	ch := make(chan *agentv1.LinkMsg, 1)
 	h := New(ch, slog.Default(), q)
-	stub := newStubFileTailer()
-	h.fileTailer = stub
+	stub := newStubLogTailer()
+	h.logTailer = stub
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	if err := h.HandleLogRequest(ctx, &agentv1.LogRequest{RequestId: "id", AuditId: "first", Source: &agentv1.LogRequest_FilePath{FilePath: "test"}}); err != nil {

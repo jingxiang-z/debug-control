@@ -239,8 +239,8 @@ func TestLogHandler_DuplicateRequestID(t *testing.T) {
 func TestLogHandler_CancelLog(t *testing.T) {
 	tmpDir := t.TempDir()
 	handler, sendCh := setupLogHandlerTest(t)
-	stub := newStubFileTailer()
-	handler.fileTailer = stub
+	stub := newStubLogTailer()
+	handler.logTailer = stub
 
 	// Create test file with follow mode to keep stream active
 	testFile := filepath.Join(tmpDir, "test.log")
@@ -354,26 +354,26 @@ func collectMessages(t *testing.T, ch chan *agentv1.LinkMsg, timeout time.Durati
 	}
 }
 
-type stubFileTailer struct {
+type stubLogTailer struct {
 	started chan struct{}
 }
 
-func newStubFileTailer() *stubFileTailer {
-	return &stubFileTailer{
+func newStubLogTailer() *stubLogTailer {
+	return &stubLogTailer{
 		started: make(chan struct{}),
 	}
 }
 
-func (s *stubFileTailer) TailFile(ctx context.Context, req *agentv1.LogRequest, chunkSender func(*agentv1.LogChunk)) (*logs.LogResult, error) {
+func (s *stubLogTailer) Tail(ctx context.Context, req *agentv1.LogRequest, chunkSender logs.ChunkSender) (*agentv1.LogResult, error) {
 	close(s.started)
 	<-ctx.Done()
 	now := time.Now().UnixMilli()
-	return &logs.LogResult{
-		RequestID:   req.GetRequestId(),
+	return &agentv1.LogResult{
+		RequestId: req.GetRequestId(), AuditId: req.GetAuditId(),
 		EndedReason: "canceled",
 		StartUnixMs: now,
 		EndUnixMs:   now,
-	}, ctx.Err()
+	}, nil
 }
 
 func findAck(t *testing.T, messages []*agentv1.LinkMsg, requestID string) *agentv1.Ack {
@@ -406,38 +406,28 @@ func findLogResult(t *testing.T, messages []*agentv1.LinkMsg, requestID string) 
 	return nil
 }
 
-func TestFileLogBlockedSendTimeout(t *testing.T) {
+func TestLogBlockedSendTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "test.log")
-		if err := os.WriteFile(path, []byte("data"), 0600); err != nil {
+		if err := os.WriteFile(path, make([]byte, 64<<10), 0600); err != nil {
 			t.Fatal(err)
 		}
-		h := New(make(chan *agentv1.LinkMsg), slog.Default(), nil)
-		req := &agentv1.LogRequest{RequestId: "blocked", MaxDurationS: 1, Source: &agentv1.LogRequest_FilePath{FilePath: path}}
-		got := h.streamLogs(t.Context(), req).GetLogResult()
-		if got.EndedReason != "timeout" || got.BytesSent != 0 {
-			t.Fatalf("unexpected result %v", got)
-		}
-	})
-}
-
-type blockedJournal struct{}
-
-func (blockedJournal) TailJournal(ctx context.Context, req *agentv1.LogRequest, send func(*agentv1.LogChunk)) (*logs.LogResult, error) {
-	send(&agentv1.LogChunk{Data: []byte("first")})
-	send(&agentv1.LogChunk{Data: []byte("second")})
-	return &logs.LogResult{EndedReason: "timeout", BytesSent: 11}, nil
-}
-
-func TestJournalBlockedSendTimeout(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h := New(make(chan *agentv1.LinkMsg, 1), slog.Default(), nil)
-		h.journalTailer = blockedJournal{}
-		start := time.Now()
-		req := &agentv1.LogRequest{RequestId: "blocked", MaxDurationS: 1, Source: &agentv1.LogRequest_JournalUnit{JournalUnit: "demo"}}
-		got := h.streamLogs(t.Context(), req).GetLogResult()
-		if got.EndedReason != "timeout" || got.BytesSent != 5 || time.Since(start) != time.Second {
-			t.Fatalf("unexpected result %v", got)
+		for _, capacity := range []int{0, 1} {
+			ch := make(chan *agentv1.LinkMsg, capacity)
+			h := New(ch, slog.Default(), nil)
+			req := &agentv1.LogRequest{RequestId: "blocked", MaxDurationS: 1, Source: &agentv1.LogRequest_FilePath{FilePath: path}}
+			start := time.Now()
+			got := h.streamLogs(t.Context(), req).GetLogResult()
+			if len(ch) != capacity {
+				t.Fatal("expected full send channel")
+			}
+			var delivered uint64
+			for range capacity {
+				delivered += uint64(len((<-ch).GetLogChunk().Data))
+			}
+			if got.EndedReason != "timeout" || got.BytesSent != delivered || time.Since(start) != time.Second {
+				t.Fatalf("unexpected result %v, delivered %d", got, delivered)
+			}
 		}
 	})
 }
