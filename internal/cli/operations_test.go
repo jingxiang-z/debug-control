@@ -57,7 +57,7 @@ func TestOperationCommands(t *testing.T) {
 	if code != 0 || !strings.Contains(out, `"accepted": true`) {
 		t.Fatalf("cancel %d %q %q", code, out, stderr)
 	}
-	for _, args := range [][]string{{"exec", "node", "demo"}, {"logs", "node"}, {"logs", "node", "--file", "x", "--unit", "y"}, {"cancel"}} {
+	for _, args := range [][]string{{"exec", "node", "demo"}, {"logs", "node"}, {"logs", "node", "--file", "x", "--since", "10m"}, {"logs", "node", "--file", "x", "--unit", "y"}, {"cancel"}} {
 		if code, _, _ := invoke(args...); code == 0 {
 			t.Errorf("accepted %v", args)
 		}

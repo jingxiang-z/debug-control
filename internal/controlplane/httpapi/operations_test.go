@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/jingxiang-z/sreplane/internal/auth"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/agentserver"
 	"github.com/jingxiang-z/sreplane/internal/controlplane/auditlog"
@@ -272,4 +273,14 @@ func TestDisconnectedAgentReturnsNotFound(t *testing.T) {
 	}
 	_, err = c.Logs(t.Context(), id, v1.LogOptions{JournalUnit: "demo"})
 	checkHTTP(t, err, 404)
+}
+
+func TestFileLogsRejectSince(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("GET", "/api/v1/machines/node/logs?file=x&since=1970-01-01T00:00:00Z", nil)
+	server{}.getLogs(c)
+	if w.Code != 400 {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
 }

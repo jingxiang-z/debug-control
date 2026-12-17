@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	v1 "github.com/jingxiang-z/sreplane/pkg/client/v1"
 )
@@ -103,6 +104,9 @@ func TestInvalidArguments(t *testing.T) {
 		if _, err = c.GetMachine(t.Context(), id); err == nil || errors.Is(err, tokenErr) {
 			t.Errorf("accepted %q", id)
 		}
+	}
+	if _, err := c.Logs(t.Context(), "abc", v1.LogOptions{FilePath: "x", Since: time.Unix(0, 0)}); err == nil || errors.Is(err, tokenErr) {
+		t.Error("accepted since with file")
 	}
 	if _, err := c.ListMachines(t.Context(), v1.ListMachinesOptions{PageSize: -1}); err == nil || errors.Is(err, tokenErr) {
 		t.Error("accepted negative page size")

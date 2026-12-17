@@ -490,7 +490,7 @@ paths:
         schema:
           minimum: 0
           type: integer
-      - description: RFC3339 start time
+      - description: RFC3339 start time for journal units only
         in: query
         name: since
         schema:

@@ -23,6 +23,9 @@ func (a *app) newLogsCmd() *cobra.Command {
 			if (opts.FilePath == "") == (opts.JournalUnit == "") {
 				return errors.New("specify exactly one of --file and --unit")
 			}
+			if opts.FilePath != "" && cmd.Flags().Changed("since") {
+				return errors.New("--since requires --unit")
+			}
 			if since != "" {
 				ms, err := parseSince(since)
 				if err != nil {
@@ -48,7 +51,7 @@ func (a *app) newLogsCmd() *cobra.Command {
 	f.StringVar(&opts.FilePath, "file", "", "Read a log file")
 	f.StringVar(&opts.JournalUnit, "unit", "", "Read a journal unit")
 	f.IntVar(&opts.Tail, "tail", 0, "Number of recent lines")
-	f.StringVar(&since, "since", "", "RFC3339 timestamp or duration such as 10m")
+	f.StringVar(&since, "since", "", "Journal only, RFC3339 timestamp or duration such as 10m")
 	f.BoolVarP(&opts.Follow, "follow", "f", false, "Follow new entries")
 	f.DurationVar(&duration, "max-duration", defaultLogsDurationDur, "Maximum stream duration")
 	f.IntVar(&opts.MaxBytes, "max-bytes", defaultLogsMaxBytesSize, "Maximum log bytes")

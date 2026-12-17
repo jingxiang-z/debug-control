@@ -101,7 +101,7 @@ func (s server) execCommand(c *gin.Context) {
 // @Param unit query string false "Journal unit"
 // @Param operationId query string false "Optional operation ID"
 // @Param tail query int false "Number of lines, capped at 10000" minimum(0)
-// @Param since query string false "RFC3339 start time"
+// @Param since query string false "RFC3339 start time for journal units only"
 // @Param follow query bool false "Follow new entries"
 // @Param maxDurationSeconds query int false "Time limit, default and maximum 300 seconds" minimum(0)
 // @Param maxBytes query int false "Byte limit, default and maximum 4 MiB" minimum(0)
@@ -126,6 +126,10 @@ func (s server) getLogs(c *gin.Context) {
 	}
 	if c.ShouldBindQuery(&q) != nil || (q.File == "") == (q.Unit == "") {
 		fail(c, 400, "invalid_argument", "invalid log query, specify exactly one file or unit")
+		return
+	}
+	if q.File != "" && q.Since != nil {
+		fail(c, 400, "invalid_argument", "since requires a journal unit")
 		return
 	}
 	verb := "get"

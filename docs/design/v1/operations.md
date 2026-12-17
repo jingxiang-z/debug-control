@@ -33,7 +33,11 @@ Explicit cancellation, agent session loss and timeout immediately send `SIGKILL`
 
 ## Logs
 
-Select one regular file or journal unit. Open file sources in nonblocking mode and reject special files, including named pipes. Apply the requested starting position and tail count, then optionally follow new entries. Share chunk sequencing, byte accounting and rate limiting across both readers. Stop on cancellation, session loss or a limit. Include the reason, byte count, truncation flag and timing in `LogResult`.
+Select one regular file or journal unit. Open file sources in nonblocking mode and reject special files, including named pipes. Reject `since` for files. Share chunk sequencing, byte accounting and rate limiting across both readers. Stop on cancellation, session loss or a limit. Include the reason, byte count, truncation flag and timing in `LogResult`.
+
+For files, count newlines backwards from the initial size to locate the last N lines. With no positive tail count, start snapshots at byte zero and follow streams at the initial end. Send the original bytes in chunks of at most 32 KiB, including blank lines, CRLF endings and partial lines. A chunk can split a line or contain several lines.
+
+At EOF, poll every 100 ms. Drain pending writes on the old descriptor while waiting for a replacement, then read the replacement from byte zero. Restart at byte zero if the file shrinks below the cursor or the bytes immediately before the cursor change. This check samples up to 64 bytes. Multiple rotations between polls or a truncate and rewrite with identical sampled bytes can go undetected. Keep the same sequence numbers, deadline, byte budget and rate limiter across file changes.
 
 ## Termination
 

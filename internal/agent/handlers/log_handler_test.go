@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jingxiang-z/sreplane/internal/agent/logs"
@@ -403,4 +404,19 @@ func findLogResult(t *testing.T, messages []*agentv1.LinkMsg, requestID string) 
 	}
 	t.Fatalf("LogResult not found for request %s", requestID)
 	return nil
+}
+
+func TestFileLogBlockedSendTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "test.log")
+		if err := os.WriteFile(path, []byte("data"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		h := New(make(chan *agentv1.LinkMsg), slog.Default(), nil)
+		req := &agentv1.LogRequest{RequestId: "blocked", MaxDurationS: 1, Source: &agentv1.LogRequest_FilePath{FilePath: path}}
+		got := h.streamLogs(t.Context(), req).GetLogResult()
+		if got.EndedReason != "timeout" || got.BytesSent != 0 {
+			t.Fatalf("unexpected result %v", got)
+		}
+	})
 }

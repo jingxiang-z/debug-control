@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"time"
 
 	"github.com/jingxiang-z/sreplane/internal/agent/logs"
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
@@ -48,6 +49,13 @@ func (h *Operations) HandleLogRequest(ctx context.Context, req *agentv1.LogReque
 
 func (h *Operations) streamLogs(ctx context.Context, req *agentv1.LogRequest) *agentv1.LinkMsg {
 	requestID := req.GetRequestId()
+
+	// Use the same deadline for a blocked send as for reading the file.
+	if req.GetFilePath() != "" && req.GetMaxDurationS() > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(req.GetMaxDurationS())*time.Second)
+		defer cancel()
+	}
 
 	// Create chunk sender that wraps chunks in LinkMsg
 	chunkSender := func(chunk *agentv1.LogChunk) {

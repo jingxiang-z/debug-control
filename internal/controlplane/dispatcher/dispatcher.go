@@ -191,6 +191,9 @@ func (d *Dispatcher) DispatchLogs(ctx context.Context, req *LogRequest, meta Dis
 	if !hasFile && !hasJournal {
 		return nil, fmt.Errorf("%w: either file_path or journal_unit must be specified", ErrInvalidOperation)
 	}
+	if hasFile && req.SinceUnixMs != 0 {
+		return nil, fmt.Errorf("%w: since requires a journal unit", ErrInvalidOperation)
+	}
 	if hasFile && hasJournal {
 		return nil, fmt.Errorf("%w: file_path and journal_unit are mutually exclusive", ErrInvalidOperation)
 	}

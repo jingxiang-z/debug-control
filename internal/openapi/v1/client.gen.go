@@ -147,7 +147,7 @@ type GetLogsParams struct {
 	// Tail Number of lines, capped at 10000
 	Tail *int `form:"tail,omitempty" json:"tail,omitempty"`
 
-	// Since RFC3339 start time
+	// Since RFC3339 start time for journal units only
 	Since *string `form:"since,omitempty" json:"since,omitempty"`
 
 	// Follow Follow new entries

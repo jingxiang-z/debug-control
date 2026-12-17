@@ -68,6 +68,9 @@ func (c *Client) Logs(ctx context.Context, machineID string, o LogOptions) (*Str
 	if (o.FilePath == "") == (o.JournalUnit == "") {
 		return nil, errors.New("specify exactly one file or journal unit")
 	}
+	if o.FilePath != "" && !o.Since.IsZero() {
+		return nil, errors.New("since requires a journal unit")
+	}
 	if o.Tail < 0 || o.MaxDurationSeconds < 0 || o.MaxBytes < 0 {
 		return nil, errors.New("negative log limit")
 	}

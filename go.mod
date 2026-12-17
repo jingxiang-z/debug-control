@@ -4,7 +4,6 @@ go 1.27.5
 
 require (
 	github.com/coreos/go-systemd/v22 v22.8.0
-	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gin-gonic/gin v1.12.0
 	github.com/google/uuid v1.6.0
 	github.com/lib/pq v1.12.3

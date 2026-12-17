@@ -11,6 +11,8 @@ import (
 	agentv1 "github.com/jingxiang-z/sreplane/internal/proto/v1"
 )
 
+var errSizeLimitExceeded = fmt.Errorf("size limit exceeded")
+
 // JournalTailer streams logs from journald.
 type JournalTailer struct {
 	logger *slog.Logger

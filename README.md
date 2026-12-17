@@ -47,7 +47,7 @@ The HTTP listener defaults to `-http-listen=127.0.0.1:8080`. The [OpenAPI docume
 - `GET /api/v1/audits` returns the newest records first. Exact filters for `actor`, `machineId` and `action` (`exec` or `logs`) apply before pagination. The default `pageSize` is 50 and the maximum is 500. Pass `nextPageToken` as `pageToken` with the same filters to continue.
 - `GET /api/v1/audits/{id}` takes the record UUID from the list. Several records may share an `operationId`. Both audit endpoints return HTTP 503 when storage is disabled.
 - `POST /api/v1/machines/{id}/exec` accepts a JSON command and argument vector. It streams stdout and stderr separately.
-- `GET /api/v1/machines/{id}/logs` accepts one of `file` or `unit`. File sources must be regular files. Set `follow=true` to watch new entries.
+- `GET /api/v1/machines/{id}/logs` accepts one of `file` or `unit`. File sources must be regular files. Only journal units support `since`. Set `follow=true` to watch new entries.
 - `POST /api/v1/operations/{id}/cancel` returns HTTP 202 when the agent session accepts the cancellation for delivery. Read the original stream for the outcome.
 
 Exec and logs use [server-sent events](docs/design/v1/api.md#streaming). The first event identifies the operation. The Go SDK decodes binary chunks and returns a completion or an error. A dropped connection stops log collection. Commands continue until completion, cancellation, timeout or output overflow. The SDK never reconnects automatically.
@@ -63,6 +63,8 @@ srectl exec "$MACHINE_ID" -- uptime
 srectl logs "$MACHINE_ID" --unit kubelet --tail 100 -f
 srectl cancel "$OPERATION_ID"
 ```
+
+For files, `--tail N` starts at the last N lines. Without a positive tail count, a snapshot starts at the beginning and `--follow` starts at the current end. Follow mode restarts at the beginning after detected truncation or rotation. Use `--since` only with `--unit`.
 
 The CLI prints the operation ID to stderr, routes command output to the corresponding local streams and preserves command exit codes. Ctrl-C attempts cancellation even while waiting for the first event. If the server has yet to confirm dispatch of a caller-supplied ID after one second, the CLI warns and exits to avoid canceling an unrelated operation. On cancellation or agent session loss, the agent immediately sends `SIGKILL` to the command process group. Commands have no grace period to flush writes or clean up temporary files.
 
